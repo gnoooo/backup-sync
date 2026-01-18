@@ -28,7 +28,7 @@ pre_parse() {
 
     while [[ $# -gt 0 ]]; do
         case $1 in
-            --label) args+=("-l" "$2") ;;
+            --label) args+=("-l" "$2"); shift ;;
             --list-labels) args+=("-L") ;;
             --add-sync) args+=("-a") ;;
             --edit-syncs) args+=("-e") ;;
@@ -36,6 +36,10 @@ pre_parse() {
             --dry-run) args+=("-n") ;;
             --verbose) args+=("-v") ;;
             --help) args+=("-h") ;;
+            -l?*)
+                # -l followed by another letter (ex: -ln, -lnv) -> extract and reorder
+                [[ $# -gt 1 ]] && args+=("-l" "$2" "-${1:2}") && shift || args+=("$1")
+                ;; # -l must be at the end to have its argument <label>
             *) args+=("$1") ;;
         esac
         shift
@@ -57,9 +61,8 @@ parse_args() {
     pre_parse pre_args "$@" # pre-parse the args
     OPTIND=1 # reset in case getopts has been used previously in the shell
     set -- "${pre_args[@]}" # set the positional parameters to the pre-parsed args
-    # echo "Pre-parsed args: $*"
     # : means no error if alone, but requires argument if followed by -l
-    while getopts ":l:Lanevcnh" opt; do
+    while getopts ":l:Laecvnh" opt; do
         case $opt in
             l) LABEL=$OPTARG ;;
             L) LIST_LABELS=1 ;;

@@ -296,12 +296,19 @@ sudo mount -t cifs //192.168.1.100/backup /mnt/nas -o username=user
 
 **Solution:** List available labels with `./bin/bsync -L`
 
+### Problem: "Progress bar doesn't work"
+This functionnality is badly implemented, it's hardcoded and adapted for `rsync` only output. Nevertheless, if it doesn't work, showking this output :
+```
+$ ./bin/bsync -l coding
+[                                        ]   1% / 115.47K / 81.15MB/s / 0:00:00
+```
+
+**Cause:** The data that is synced is too light.
+
+**Solution:** Try with a bigger folder, e.g., > 20MB or more.
+
 
 ## Incoming
-- Bugfix: dry-run for label:
-    - `bsync -nl <label>` works (sync label + dry-run)
-    - But `bsync -ln <label>` doesn't work (script thinks the label is `-n`)
-    - Probably a problem with `pre_parse()`
 - No-color mod for terminal that don't support colors
 - `-p / --pull` option to sync the data from NAS to computer
 
