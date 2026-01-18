@@ -296,6 +296,15 @@ sudo mount -t cifs //192.168.1.100/backup /mnt/nas -o username=user
 
 **Solution:** List available labels with `./bin/bsync -L`
 
+
+## Incoming
+- Bugfix: dry-run for label:
+    - `bsync -nl <label>` works (sync label + dry-run)
+    - But `bsync -ln <label>` doesn't work (script thinks the label is `-n`)
+    - Probably a problem with `pre_parse()`
+- No-color mod for terminal that don't support colors
+- `-p / --pull` option to sync the data from NAS to computer
+
 ## License
 
 Licensed under the GPL-3.0-or-later License. See the LICENSE file for more details.
