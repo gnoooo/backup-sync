@@ -1,0 +1,50 @@
+#!/bin/bash
+
+# Main script
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+SYNC_FILE="$PROJECT_ROOT/FileSync.conf"
+
+# Source necessary scripts
+source "$PROJECT_ROOT/src/processing.sh"
+# source "$PROJECT_ROOT/src/args_parsing.sh"
+# source "$PROJECT_ROOT/src/yaml_parsing.sh"
+source "$PROJECT_ROOT/src/print_format.sh"
+source "$PROJECT_ROOT/src/print_help.sh"
+
+source "$PROJECT_ROOT/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
+
+common_prefix() {
+  local prefix="${1%/}"; shift
+  while [[ $# -gt 0 ]]; do
+    local i=0
+    while [[ ${prefix:$i:1} == ${1:$i:1} ]]; do ((i++)); [[ $i -ge ${#prefix} ]] && break; done
+    prefix="${prefix:0:$i}"
+    shift
+  done
+  echo "${prefix%/}/"
+}
+
+# Parse command line arguments
+if ! parse_args "$@"; then
+    echo -e "${RED}${BOLD}Error:${RESET} ${RED}Parsing arguments.${RESET}" >&2
+    print_main_help
+    exit 1
+fi
+
+# Check arguments for conflicts or required parameters
+if ! check_args; then
+    print_main_help
+    exit 1
+fi
+
+# If help is requested, print help and exit
+if [[ $HELP -eq 1 ]]; then
+    print_main_help
+    exit 0
+fi
+
+main_process
+
+exit 0

@@ -1,0 +1,449 @@
+# Backup-Sync : Technical architecture 
+
+## Overview
+
+`bsync` is a bash tool designed to facilitate file synchronization via rsync with label-based configuration management. The project follows a modular architecture with separation of concerns.
+
+## Project structure
+
+```
+backup-sync/
+├── bin/
+│   └── bsync                # Main entry point
+├── src/
+│   ├── args_parsing.sh          # CLI argument parsing
+│   ├── conf_parsing.sh          # Configuration file parsing
+│   ├── print_format.sh          # ANSI color codes and formatting
+│   ├── print_help.sh            # Help messages
+│   ├── processing.sh            # Main process orchestrator
+│   └── processing/
+│       ├── label_process.sh          # Label synchronization execution
+│       ├── list_labels_process.sh    # Available labels listing
+│       ├── add_sync_process.sh       # Interactive configuration addition
+│       ├── edit_syncs_process.sh     # Configuration file editing
+│       └── parse_conf_process.sh     # Parsed configuration display
+├── test/
+│   ├── args_parsing_test.sh     # CLI argument parse testing
+│   ├── conf_parsing_test.sh     # Configuration file parse testing
+│   ├── sync_adding_test.sh      # Interactive configuration addition testing
+│   └── FileSyncTest.conf        # Synchronization definitions test
+│
+├── bsync.conf               # Global configuration (rsync, editor, etc.)
+└── FileSync.conf            # Synchronization definitions
+```
+
+## Execution flow
+
+### 1. Entry point (`bin/bsync`)
+
+**Responsibilities:**
+- Path initialization (`PROJECT_ROOT`, `SYNC_FILE`)
+- Module loading
+- Argument parsing with `parse_args()`
+- Validation with `check_args()`
+- Dispatch to `main_process()`
+
+**Global variables defined:**
+- `PROJECT_ROOT`: Project root
+- `SYNC_FILE`: Path to FileSync.conf
+- `common_prefix()`: Utility function to extract common path prefix
+
+### 2. Argument parsing (`src/args_parsing.sh`)
+
+**State variables:**
+```bash
+LABEL=""       # Label to process (-l, --label)
+LIST_LABELS=0  # Display labels (-L, --list-labels)
+ADD_SYNC=0     # Addition mode (-a, --add-sync)
+EDIT_SYNCS=0   # Edition mode (-e, --edit-syncs)
+PARSE_CONF=0   # Display parsed config (-c, --parse-conf)
+DRY_RUN=0      # Simulation mode (-n, --dry-run)
+VERBOSE=0      # Verbose mode (-v, --verbose)
+HELP=0         # Display help (-h, --help)
+```
+
+**Main functions:**
+- `pre_parse()`: Conversion of long options to short
+    - Because since `getopts` is used, by default long options are not supported (`getopt` exists, but it is not a POSIX standard)
+- `parse_args()`: Parsing with `getopts`
+- `check_args()`: Argument combination validation and conflict check
+
+**Argument validation:**
+- Only one mode at a time (label, list, add, edit, parse)
+- `-a` can be combined with `-L`
+- `-n` and `-v` are modifiers applicable to modes
+
+### 3. Configuration parsing (`src/conf_parsing.sh`)
+
+**File format (INI-like):**
+```ini
+[label]
+dir = /path/to/dir1
+dir = /path/to/dir2
+exclude = exclude1  # exclusion pattern 
+dest = /destination/path
+```
+
+**Data structure:**
+```bash
+# Global associative array
+declare -g -A CONFIG=()
+
+# Indexed label array (to handle duplications)
+declare -g -a LABELS=()  # e.g., ["coding:0", "coding:1", "photos:0"]
+
+# Keys in CONFIG:
+# "$label:$index.label"     = label name
+# "$label:$index.index"     = numeric index
+# "$label:$index.dirs"      = newline-separated paths
+# "$label:$index.excludes"  = newline-separated exclusions
+# "$label:$index.dest"      = destination
+```
+
+**Access functions:**
+- `parse_conf(file)`: Parses file and fills `CONFIG/LABELS`
+- `get_unique_labels(array_ref)`: Returns unique labels
+- `get_labels_by_name(label, array_ref)`: Returns all indices of a label
+- `get_dirs(indexed_label, array_ref)`: Extracts directories
+- `get_excludes(indexed_label, array_ref)`: Extracts exclusions
+- `get_dest(indexed_label)`: Returns destination (or `DEFAULT_DEST`)
+
+**Duplication handling:**
+Labels can be repeated in the configuration file. Each occurrence receives a unique index:
+```ini
+[photos]     # photos:0
+[coding]     # coding:0
+[photos]     # photos:1
+```
+
+### 4. Orchestration (`src/processing.sh`)
+
+**`main_process()` function:**
+Flag-based dispatch (flag managed by args parsing):
+```bash
+if [[ $LIST_LABELS -eq 1 ]]; then
+    list_labels
+    [[ $ADD_SYNC -eq 1 ]] && add_sync
+elif [[ -n "$LABEL" ]]; then
+    label_process
+elif [[ $ADD_SYNC -eq 1 ]]; then
+    add_sync
+elif [[ $EDIT_SYNCS -eq 1 ]]; then
+    edit_syncs
+elif [[ $PARSE_CONF -eq 1 ]]; then
+    parse_conf_process
+fi
+```
+
+### 5. Synchronization process (`src/processing/label_process.sh`)
+
+**3-step architecture:**
+
+#### Step 1: Validation and retrieval
+```bash
+label_process() {
+    parse_conf "$SYNC_FILE"
+    validate_label "$LABEL"
+    
+    declare -a matching_labels
+    get_labels_by_name "$LABEL" matching_labels
+    
+    for indexed_label in "${matching_labels[@]}"; do
+        execute_sync "$indexed_label"
+    done
+}
+```
+
+#### Step 2: Command construction
+```bash
+execute_sync(indexed_label) {
+    # Data retrieval
+    dest=$(get_dest "$indexed_label")
+    get_dirs "$indexed_label" dirs
+    get_excludes "$indexed_label" excludes
+    common=$(common_prefix "${dirs[@]}")
+    
+    # rsync command construction
+    cmd=$(build_rsync_command excludes dirs "$dest" "$common" $DRY_RUN)
+    
+    if [[ $DRY_RUN -eq 1 ]]; then
+        display_dry_run_info ...
+        eval "$cmd"
+    else
+        run_with_progress "$cmd"
+    fi
+}
+```
+
+#### Step 3: Execution with progress bar
+
+**Technical mechanism:**
+1. **Capture with `script`:**
+   ```bash
+   script -qfc "$cmd" "$tmp_output" >/dev/null 2>&1
+   ```
+   - `script` forces rsync to think it's connected to a TTY
+   - Disables output buffering
+   - Captures all carriage returns (`\r`) used by rsync
+
+2. **Background monitoring:**
+   ```bash
+   (
+       while kill -0 $$ 2>/dev/null; do
+           # Read temporary file
+           content=$(tail -c 500 "$tmp_output" | tr -d '\0')
+           line="${content##*$'\r'}"  # Extract after last \r
+           line="${line%%Script done*}"  # Remove script message
+           
+           # Extract with regex
+           if [[ $line =~ format_regex ]]; then
+               # Display progress bar
+               printf '\r[====>    ] %d%% / %s / %s / %s  ' ...
+           fi
+           sleep 0.2
+       done
+   ) &
+   ```
+
+3. **Parsed rsync format:**
+   ```
+   70.99M  99%  377.28MB/s    0:00:14 (xfr#18, to-chk=5/28)
+   ```
+   
+   **Capture regex:**
+   ```bash
+   ([0-9.]+[KMGT]?)        # Transferred size
+   [[:space:]]+
+   ([0-9]+)%               # Percentage
+   [[:space:]]+
+   ([0-9.]+[KMGT]?B/s)     # Speed
+   [[:space:]]+
+   ([0-9]{1,2}:[0-9]{2}:[0-9]{2})  # Time (h:mm:ss)
+   [[:space:]]+\([[:space:]]*xfr   # Anchor: " (xfr"
+   ```
+
+4. **Dynamic display:**
+   - Hidden cursor: `\033[?25l`
+   - Carriage return to rewrite: `\r`
+   - Progressive bar with `=` and `>` characters
+   - Cursor shown again: `\033[?25h`
+
+**Cleanup handling:**
+```bash
+kill $monitor_pid 2>/dev/null
+wait $monitor_pid 2>/dev/null
+printf '\n' >&2
+printf '\033[?25h' >&2  # Show cursor again
+rm -f "$tmp_output"
+```
+
+## Global configuration (`bsync.conf`)
+
+**Environment variables:**
+```bash
+DEFAULT_DEST="/mnt/nas/backups/"     # Default destination
+EDITOR="vim"                         # Editor for editing, in code, if not set or blank, it will use vi (preinstalled in many Linux distribution)
+RSYNC_OPT="-ah"                      # rsync options
+RSYNC_OUT=""                         # rsync output handling
+```
+
+**Recommended rsync options:**
+- `-a`: Archive (preserves permissions, timestamps, etc.)
+- `-h`: Human-readable (readable sizes)
+
+## Formatting and colors (`src/print_format.sh`)
+
+**Defined ANSI codes:**
+```bash
+RESET='\033[0m'
+BOLD='\033[1m'
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+MAGENTA='\033[0;35m'
+CYAN='\033[0;36m'
+```
+
+**Usage:**
+
+In `echo -e`:
+```bash
+echo -e "${RED}${BOLD}Error:${RESET} ${RED}Message${RESET}"
+```
+or with function:
+```bash
+change_color($RED) # or whatsoever
+echo "Error: Message"
+change_color($RESET)
+```
+Note: There is a better control in `echo -e`, `change_color()` is useful if you're forced to use `cat << EOF` or else.
+
+## Auxiliary processes
+
+### Synchronization addition (`add_sync_process.sh`)
+- Interactive mode with prompts
+- Path validation
+- Optional exclusion addition
+- Formatted writing to FileSync.conf
+
+### Label listing (`list_labels_process.sh`)
+- Parses configuration
+- Extracts unique labels
+- Displays with occurrence count
+
+### Editing (`edit_syncs_process.sh`)
+- Opens FileSync.conf with $EDITOR
+
+### Config display (`parse_conf_process.sh`)
+- Parses and displays internal CONFIG structure
+
+## Conventions and best practices
+
+### Error Handling
+- Error messages to `stderr`: `>&2`
+- Exit codes: `exit 1` for failures
+- Upstream data validation
+
+### Verbose
+- No color when verbose message, because it could be pip into a file, and we don't want ANSI color code
+- Always put `(verbose)` before, to help troubleshooting using `grep` or else
+- Avoid too much verbose, be concise and use it only if we have to print a value or before a critical initialization
+
+### Local vs global variables
+- **Global:** `CONFIG`, `LABELS`, argument flags
+- **Local:** Systematic `local` in functions
+- **References:** `local -n` to pass arrays
+
+### Tilde expansion
+All user paths are expanded:
+```bash
+value="${value/#\~/$HOME}"
+```
+
+### Path handling
+- Trailing slash removal
+- Common prefix calculated with `common_prefix()`
+- Destination constructed: `${dest}${common#/}`
+
+### Command security
+- Quotes around variables: `"$var"`
+- eval only for rsync after secure construction
+- Basename on exclusions to avoid absolute paths
+
+## Maintenance points of attention
+
+### Progress bar
+- **Fragile:** Depends on exact rsync `--info=progress2` format
+- **Buffering:** Requires `script` to disable buffering
+- **Parsing:** Regex must stop precisely at the right place
+- **Cleanup:** Always kill monitoring process
+- **Two spaces after time:** Workaround to avoid spurious display 
+    - e.g., `[=======================================>] 100% / 70.99M / 4.04MB/s / 0:00:1600`
+    - So two space at the end to write above the two `00`
+
+### Configuration parsing
+- Supports label duplications
+- Does not handle nested sections
+- Multiple values are concatenated with `\n`
+
+### Compatibility
+- Bash 4+ required (associative arrays)
+- External commands: `rsync`, `script`, `strings`, `tr`, `grep`, `tail`
+- ANSI codes: Compatible terminal required
+
+### Performance
+- `sleep 0.2` in monitoring loop (5 updates/second)
+- `tail -c 500` to limit temp file reading
+- Fast regex parsing, no unnecessary subshells
+
+## Simplified Flow Diagram
+
+```
+bsync
+  │
+  ├─> parse_args() ─> Global state variables
+  │
+  ├─> check_args() ─> Validation
+  │
+  └─> main_process()
+       │
+       ├─> [LIST] list_labels
+       │     └─> parse_conf() ─> get_unique_labels()
+       │
+       ├─> [LABEL] label_process
+       │     ├─> parse_conf()
+       │     ├─> validate_label()
+       │     ├─> get_labels_by_name()
+       │     └─> for each: execute_sync()
+       │           ├─> get_dirs/excludes/dest()
+       │           ├─> build_rsync_command()
+       │           └─> script + monitoring + rsync
+       │
+       ├─> [ADD] add_sync (interactive)
+       │
+       ├─> [EDIT] edit_syncs ($EDITOR)
+       │
+       └─> [PARSE] parse_conf_process (debug)
+```
+
+## Future extension
+
+### Adding a new feature
+
+1. **Add a flag in `args_parsing.sh`**
+2. **Create a script in `src/processing/`**
+3. **Source in `src/processing.sh`**
+4. **Add dispatch in `main_process()`**
+5. **Document in `print_help.sh`**
+
+### Configuration format modification
+
+If format changes:
+1. Modify `parse_conf()` in `conf_parsing.sh`
+2. Adapt access functions (`get_*`)
+3. Update `add_sync_process.sh` for writing
+4. Test with edge cases (duplications, multiple values)
+
+### Progress bar improvement
+
+If rsync changes format:
+1. Capture output example with `script`
+2. Test regex with `[[ string =~ regex ]]`
+3. Adjust regex in `label_process.sh`
+4. Verify extraction with `${BASH_REMATCH[n]}`
+
+## Tests
+
+### Recommended manual tests
+- Sync with simple label
+- Sync with duplicated label
+- Dry-run mode
+- Verbose mode
+- Interactive config addition
+- File editing
+- Paths with spaces
+- Multiple exclusions
+- Non-existent destination (auto-creation)
+
+### Existing test scripts
+See `test/` folder:
+- `args_parsing_test.sh`
+- `conf_parsing_test.sh`
+- `sync_adding_test.sh`
+
+## System dependencies
+
+**Required:**
+- bash >= 4.0
+- rsync
+- script (util-linux)
+- coreutils (tr, tail, grep, etc.)
+
+**Optional:**
+- vim/nano/other (EDITOR variable)
+
+---
+
+**Last updated:** January 2026  
+**Maintainer:** Gno.

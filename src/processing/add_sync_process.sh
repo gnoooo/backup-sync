@@ -1,0 +1,114 @@
+#!/bin/bash
+
+# Script to add a sync (label, directories to synchronize, exclusions, destination)
+
+# Sources
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+source "$PROJECT_ROOT/src/print_format.sh"
+
+source "$PROJECT_ROOT/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
+SYNC_FILE="$PROJECT_ROOT/FileSync.conf"
+
+# get directories
+get_directories() {
+    local -n dirs_ref=$1
+    echo "Enter directory to sync (leave empty to finish): "
+    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Getting directories to sync"
+    while true; do
+        read -rp "dir=" dir
+        if [[ -z "$dir" ]]; then
+            break
+        fi
+        dirs_ref+=("$dir")
+    done
+}
+
+# get exclusions
+get_exclusions() {
+    local -n excludes_ref=$1
+    echo "Enter exclusion pattern (leave empty to finish): "
+    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Getting exclusion patterns"
+    while true; do
+        read -rp "exclude=" exclude
+        if [[ -z "$exclude" ]]; then
+            break
+        fi
+        excludes_ref+=("$exclude")
+    done
+}
+
+# check all input if everything is blank
+check_unfilled() {
+    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Checking input completeness"
+    if [[ -z "$label" || -z "$dest" || ${#dirs[@]} -eq 0 ]]; then
+        echo -e "${RED}${BOLD}Error:${RESET} ${RED}Label, at least one directory, and destination are required.${RESET}"
+        [[ $VERBOSE -eq 1 ]] && echo "(verbose) Input incomplete. Exiting."
+        exit 1
+    fi
+}
+
+# check before adding it into the config file
+check_input() {
+    # add all the info into a temporary conf file
+    TEMP_CONF_FILE=$(mktemp -t bsync.XXXXXX -p /tmp/bsync)
+    {
+        echo "[$label]"
+        for dir in "${dirs[@]}"; do
+            echo "dir=$dir"
+        done
+        for excl in "${excludes[@]}"; do
+            echo "exclude=$excl"
+        done
+        echo "dest=$dest"
+        echo ""
+    } > "$TEMP_CONF_FILE"
+    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Temporary configuration created at: $TEMP_CONF_FILE"
+    echo -e "${GREEN}Configuration created in: $TEMP_CONF_FILE${RESET}"
+    
+    ${EDITOR:-vi} "$TEMP_CONF_FILE"    
+}
+
+add_into_config() {
+    local -n temp_file=$1
+    echo -e "${BOLD}Adding configuration into main sync file: $SYNC_FILE${RESET}"
+    # append the temporary conf file into the main conf file
+    {
+        cat "$temp_file"
+    } >> "$SYNC_FILE"
+    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Configuration added to main sync file: $SYNC_FILE"
+}
+
+# Main function to add a sync
+add_sync() {
+    echo -e "${BOLD}Adding a new sync...${RESET}"
+    # prompt for label
+    read -rp "Enter sync label: " label
+    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Entered label: $label"
+    # check if label already exists
+    declare -a unique_labels
+    get_unique_labels unique_labels
+    if [[ " ${unique_labels[*]} " =~ " $label " ]]; then
+        echo -e "${YELLOW}${BOLD}Warning:${RESET} ${YELLOW}Label '$label' already exists. Adding another indexed label.${RESET}"
+    fi
+    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Proceeding to get directories, exclusions, and destination."
+    # prompt for directories (loop until empty input)
+    declare -a dirs
+    get_directories dirs
+    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Collected ${#dirs[@]} directories."
+
+    # prompt for exclusions (loop until empty input)
+    declare -a excludes
+    get_exclusions excludes
+    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Collected ${#excludes[@]} exclusions."
+
+    # prompt for destination
+    read -rp "Enter destination path: " dest
+
+    # check input and edit before adding
+    check_unfilled
+    check_input
+
+    # add into config
+    add_into_config TEMP_CONF_FILE
+}    
