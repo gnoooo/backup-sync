@@ -30,9 +30,9 @@ pre_parse() {
         case $1 in
             --label) args+=("-l" "$2"); shift ;;
             --list-labels) args+=("-L") ;;
+            --parse-conf) args+=("-C") ;;
             --add-sync) args+=("-a") ;;
             --edit-syncs) args+=("-e") ;;
-            --parse-conf) args+=("-c") ;;
             --dry-run) args+=("-n") ;;
             --verbose) args+=("-v") ;;
             --help) args+=("-h") ;;
@@ -62,13 +62,13 @@ parse_args() {
     OPTIND=1 # reset in case getopts has been used previously in the shell
     set -- "${pre_args[@]}" # set the positional parameters to the pre-parsed args
     # : means no error if alone, but requires argument if followed by -l
-    while getopts ":l:Laecvnh" opt; do
+    while getopts ":l:LCaevnh" opt; do
         case $opt in
             l) LABEL=$OPTARG ;;
             L) LIST_LABELS=1 ;;
+            C) PARSE_CONF=1 ;;
             a) ADD_SYNC=1 ;;
             e) EDIT_SYNCS=1 ;;
-            c) PARSE_CONF=1 ;;
             n) DRY_RUN=1 ;;
             v) VERBOSE=1 ;;
             h) HELP=1 ;;

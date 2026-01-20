@@ -189,9 +189,9 @@ vim bsync.conf
 |--------|-------|-------------|
 | `--label <label>` | `-l` | Synchronize a specific label |
 | `--list-labels` | `-L` | List all available labels |
+| `--parse-conf` | `-C` | Show the sync config file |
 | `--add-sync` | `-a` | Add a new configuration |
 | `--edit-syncs` | `-e` | Edit configurations |
-| `--parse-conf` | `-c` | Show the sync config file |
 | `--dry-run` | `-n` | Simulate without executing (adds `-n` to rsync) |
 | `--verbose` | `-v` | Detailed output |
 | `--help` | `-h` | Display help |
@@ -311,6 +311,7 @@ $ ./bin/bsync -l coding
 ## Incoming
 - No-color mod for terminal that don't support colors
 - `-p / --pull` option to sync the data from NAS to computer
+- Rolling backup system (configurable in config, by default, 5)
 
 ## License
 
