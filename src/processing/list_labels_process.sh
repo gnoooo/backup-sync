@@ -3,10 +3,9 @@
 # List all labels from the sync configuration file
 
 # Sources
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-source "$PROJECT_ROOT/src/conf_parsing.sh"
-source "$PROJECT_ROOT/src/print_format.sh"
+source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
+source "$SRC_PATH/conf_parsing.sh"
+source "$SRC_PATH/print_format.sh"
 
 list_labels() {
     # List all labels from the configuration

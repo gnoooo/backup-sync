@@ -3,12 +3,10 @@
 # Script to add a sync (label, directories to synchronize, exclusions, destination)
 
 # Sources
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-source "$PROJECT_ROOT/src/print_format.sh"
+source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
+source "$SRC_PATH/print_format.sh"
 
-source "$PROJECT_ROOT/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
-SYNC_FILE="$PROJECT_ROOT/FileSync.conf"
+SYNC_FILE="$HOME/Documents/coding/backup-sync/FileSync.conf"
 
 # get directories
 get_directories() {

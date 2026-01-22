@@ -17,18 +17,21 @@ backup-sync/
 │   ├── print_help.sh            # Help messages
 │   ├── processing.sh            # Main process orchestrator
 │   └── processing/
-│       ├── label_process.sh          # Label synchronization execution
+│       ├── label_process.sh          # Single label synchronization
+│       ├── all_labels_process.sh     # Full backup (all labels with snapshots)
 │       ├── list_labels_process.sh    # Available labels listing
 │       ├── add_sync_process.sh       # Interactive configuration addition
 │       ├── edit_syncs_process.sh     # Configuration file editing
-│       └── parse_conf_process.sh     # Parsed configuration display
+│       ├── parse_conf_process.sh     # Parsed configuration display
+│       └── snapshots_manager.sh      # Snapshot rotation and timestamping
 ├── test/
 │   ├── args_parsing_test.sh     # CLI argument parse testing
 │   ├── conf_parsing_test.sh     # Configuration file parse testing
 │   ├── sync_adding_test.sh      # Interactive configuration addition testing
+│   ├── roll_backup_test.sh      # Snapshot system testing
 │   └── FileSyncTest.conf        # Synchronization definitions test
 │
-├── bsync.conf               # Global configuration (rsync, editor, etc.)
+├── bsync.conf               # Global configuration (rsync, snapshots, editor, etc.)
 └── FileSync.conf            # Synchronization definitions
 ```
 
@@ -60,6 +63,7 @@ PARSE_CONF=0   # Display parsed config (-C, --parse-conf)
 DRY_RUN=0      # Simulation mode (-n, --dry-run)
 VERBOSE=0      # Verbose mode (-v, --verbose)
 HELP=0         # Display help (-h, --help)
+SYNC_ALL=0     # Sync all labels (bsync without args)
 ```
 
 **Main functions:**
@@ -69,9 +73,10 @@ HELP=0         # Display help (-h, --help)
 - `check_args()`: Argument combination validation and conflict check
 
 **Argument validation:**
-- Only one mode at a time (label, list, add, edit, parse)
+- Only one mode at a time (label, list, add, edit, parse, sync_all)
 - `-a` can be combined with `-L`
 - `-n` and `-v` are modifiers applicable to modes
+- If no arguments provided: defaults to `SYNC_ALL=1` (full backup mode)
 
 ### 3. Configuration parsing (`src/conf_parsing.sh`)
 
@@ -124,8 +129,10 @@ Flag-based dispatch (flag managed by args parsing):
 if [[ $LIST_LABELS -eq 1 ]]; then
     list_labels
     [[ $ADD_SYNC -eq 1 ]] && add_sync
+elif [[ $SYNC_ALL -eq 1 ]]; then
+    all_labels_process        # Full backup mode
 elif [[ -n "$LABEL" ]]; then
-    label_process
+    label_process             # Single label sync
 elif [[ $ADD_SYNC -eq 1 ]]; then
     add_sync
 elif [[ $EDIT_SYNCS -eq 1 ]]; then
@@ -135,7 +142,106 @@ elif [[ $PARSE_CONF -eq 1 ]]; then
 fi
 ```
 
-### 5. Synchronization process (`src/processing/label_process.sh`)
+### 5. Snapshot Management (`src/processing/snapshots_manager.sh`)
+
+The snapshot system manages timestamped backups with automatic rotation.
+
+**Global state:**
+```bash
+SNAPSHOT_DATETIME=""  # Shared timestamp for entire backup session
+```
+
+**Core functions:**
+
+#### `get_snapshot_datetime()`
+Creates or returns the session timestamp:
+```bash
+# Called once at start of all_labels_process()
+# Exported to ensure all labels use same timestamp
+export SNAPSHOT_DATETIME=$(date +"%Y-%m-%d_%H-%M-%S")
+```
+
+#### `get_snapshot_dest(original_dest, nb_snapshots, is_full_backup)`
+Determines backup destination based on mode:
+
+**Individual sync (`is_full_backup=0`):**
+```
+/dest/latest/           # Always uses same directory (oversync)
+```
+
+**Full backup (`is_full_backup=1`):**
+```
+/dest/2026-01-22_18-42-04/     # Timestamped snapshot
+```
+
+**No rotation (`NB_SNAPSHOTS ≤ 1`):**
+```
+/dest/                  # Direct sync
+```
+
+#### `cleanup_old_snapshots(dest_base, nb_snapshots)`
+Automatic removal of old snapshots:
+1. Find all timestamped directories: `YYYY-MM-DD_HH-MM-SS`
+2. Sort by date (most recent first)
+3. Remove snapshots beyond `NB_SNAPSHOTS` limit
+4. Never touches `latest/` directory
+
+#### `display_roll_info(dest_base, nb_snapshots, is_full_backup)`
+Shows backup status:
+- Current mode (individual/full)
+- Number of snapshots to keep
+- List of existing snapshots with sizes
+- Latest directory if exists
+
+**Directory structure created:**
+```
+/mnt/nas/backups/
+├── latest/                    # Individual syncs (bsync -l label)
+│   ├── home/gno/Documents/
+│   └── home/gno/Pictures/
+├── 2026-01-22_18-42-04/      # Full backup snapshot
+│   ├── home/gno/Documents/
+│   └── home/gno/Pictures/
+├── 2026-01-21_14-30-15/      # Previous snapshot
+│   └── ...
+└── 2026-01-20_09-15-00/      # Older snapshot
+    └── ...
+```
+
+### 6. Full Backup Process (`src/processing/all_labels_process.sh`)
+
+Orchestrates complete system backup with snapshots.
+
+**Execution flow:**
+```bash
+all_labels_process() {
+    # 1. Parse configuration
+    parse_conf "$SYNC_FILE"
+    
+    # 2. Initialize unique snapshot timestamp
+    export SNAPSHOT_DATETIME=$(date +"%Y-%m-%d_%H-%M-%S")
+    
+    # 3. Get all unique labels
+    get_unique_labels unique_labels
+    
+    # 4. Sync each label with full backup flag
+    for label_name in "${unique_labels[@]}"; do
+        get_labels_by_name "$label_name" matching_labels
+        
+        for indexed_label in "${matching_labels[@]}"; do
+            IS_FULL_BACKUP=1 execute_sync "$indexed_label"
+        done
+    done
+}
+```
+
+**Key features:**
+- **Single timestamp:** All labels share same `SNAPSHOT_DATETIME`
+- **Atomic session:** Entire backup goes to one timestamped directory
+- **Rotation:** Old snapshots cleaned automatically per `NB_SNAPSHOTS`
+- **Environment variable:** `IS_FULL_BACKUP=1` passed to `execute_sync()`
+
+### 7. Synchronization process (`src/processing/label_process.sh`)
 
 **3-step architecture:**
 
@@ -154,18 +260,27 @@ label_process() {
 }
 ```
 
-#### Step 2: Command construction
+#### Step 2: Snapshot destination determination
 ```bash
 execute_sync(indexed_label) {
     # Data retrieval
     dest=$(get_dest "$indexed_label")
     get_dirs "$indexed_label" dirs
     get_excludes "$indexed_label" excludes
-    common=$(common_prefix "${dirs[@]}")
     
-    # rsync command construction
+    # Snapshot system integration
+    local is_full_backup=${IS_FULL_BACKUP:-0}  # Set by all_labels_process
+    
+    if [[ -n "$NB_SNAPSHOTS" ]] && [[ "$NB_SNAPSHOTS" -gt 1 ]]; then
+        display_roll_info "$dest" "$NB_SNAPSHOTS" "$is_full_backup"
+        dest=$(get_snapshot_dest "$dest" "$NB_SNAPSHOTS" "$is_full_backup")
+    fi
+    
+    # Common prefix and command construction
+    common=$(common_prefix "${dirs[@]}")
     cmd=$(build_rsync_command excludes dirs "$dest" "$common" $DRY_RUN)
     
+    # Execution
     if [[ $DRY_RUN -eq 1 ]]; then
         display_dry_run_info ...
         eval "$cmd"
@@ -173,6 +288,14 @@ execute_sync(indexed_label) {
         run_with_progress "$cmd"
     fi
 }
+```
+
+**Path construction:**
+```bash
+# Ensure proper directory separator
+local full_dest="${dest}/${common#/}"
+full_dest="${full_dest//\/\//\/}"  # Remove double slashes
+mkdir -p "$full_dest"
 ```
 
 #### Step 3: Execution with progress bar
@@ -242,10 +365,17 @@ rm -f "$tmp_output"
 **Environment variables:**
 ```bash
 DEFAULT_DEST="/mnt/nas/backups/"     # Default destination
-EDITOR="vim"                         # Editor for editing, in code, if not set or blank, it will use vi (preinstalled in many Linux distribution)
+NB_SNAPSHOTS=5                       # Number of timestamped snapshots to keep
+EDITOR="vim"                         # Editor for editing
 RSYNC_OPT="-ah"                      # rsync options
 RSYNC_OUT=""                         # rsync output handling
 ```
+
+**Snapshot behavior:**
+- `NB_SNAPSHOTS > 1`: Enables rotation system
+  - Individual syncs → `dest/latest/`
+  - Full backups → `dest/YYYY-MM-DD_HH-MM-SS/`
+- `NB_SNAPSHOTS ≤ 1`: Direct sync to `dest/` (no subdirectories)
 
 **Recommended rsync options:**
 - `-a`: Archive (preserves permissions, timestamps, etc.)
@@ -280,6 +410,18 @@ change_color($RESET)
 Note: There is a better control in `echo -e`, `change_color()` is useful if you're forced to use `cat << EOF` or else.
 
 ## Auxiliary processes
+
+### Full backup (`all_labels_process.sh`)
+- Initializes unique snapshot timestamp
+- Iterates over all labels
+- Sets `IS_FULL_BACKUP=1` for each sync
+- All backups go to same timestamped directory
+
+### Snapshot management (`snapshots_manager.sh`)
+- Creates/retrieves session timestamp
+- Determines destination (latest/ or timestamped/)
+- Cleans old snapshots automatically
+- Displays backup status information
 
 ### Synchronization addition (`add_sync_process.sh`)
 - Interactive mode with prompts
@@ -360,9 +502,9 @@ value="${value/#\~/$HOME}"
 ## Simplified Flow Diagram
 
 ```
-bsync
+bsync [no args]
   │
-  ├─> parse_args() ─> Global state variables
+  ├─> parse_args() ─> Global state variables (SYNC_ALL=1 if no args)
   │
   ├─> check_args() ─> Validation
   │
@@ -371,11 +513,22 @@ bsync
        ├─> [LIST] list_labels
        │     └─> parse_conf() ─> get_unique_labels()
        │
-       ├─> [LABEL] label_process
+       ├─> [SYNC_ALL] all_labels_process (full backup)
+       │     ├─> parse_conf()
+       │     ├─> export SNAPSHOT_DATETIME
+       │     ├─> get_unique_labels()
+       │     └─> for each label:
+       │           └─> IS_FULL_BACKUP=1 execute_sync()
+       │                 ├─> get_snapshot_dest() → timestamped dir
+       │                 ├─> cleanup_old_snapshots()
+       │                 └─> rsync to YYYY-MM-DD_HH-MM-SS/
+       │
+       ├─> [LABEL] label_process (single label)
        │     ├─> parse_conf()
        │     ├─> validate_label()
        │     ├─> get_labels_by_name()
        │     └─> for each: execute_sync()
+       │           ├─> get_snapshot_dest() → latest/ dir
        │           ├─> get_dirs/excludes/dest()
        │           ├─> build_rsync_command()
        │           └─> script + monitoring + rsync
@@ -418,6 +571,9 @@ If rsync changes format:
 ### Recommended manual tests
 - Sync with simple label
 - Sync with duplicated label
+- Full backup (bsync without args)
+- Snapshot rotation (multiple full backups)
+- Individual sync to latest/ directory
 - Dry-run mode
 - Verbose mode
 - Interactive config addition
@@ -431,6 +587,7 @@ See `test/` folder:
 - `args_parsing_test.sh`
 - `conf_parsing_test.sh`
 - `sync_adding_test.sh`
+- `roll_backup_test.sh` (snapshot system)
 
 ## System dependencies
 

@@ -3,9 +3,8 @@
 # To edit the sync configurations (basically just open the config file into the editor)
 
 # Sources
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-source "$PROJECT_ROOT/src/print_format.sh"
+source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
+source "$SRC_PATH/print_format.sh"
 
 # open the config file in the editor
 edit_syncs() {

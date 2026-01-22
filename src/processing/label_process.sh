@@ -3,10 +3,10 @@
 # Process sync for a given label
 
 # Sources
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-source "$PROJECT_ROOT/src/conf_parsing.sh"
-source "$PROJECT_ROOT/src/print_format.sh"
+source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
+source "$SRC_PATH/conf_parsing.sh"
+source "$SRC_PATH/print_format.sh"
+source "$SRC_PATH/processing/snapshots_manager.sh"
 
 # validate that the label exists in the configuration
 validate_label() {
@@ -40,7 +40,10 @@ build_rsync_command() {
         cmd+=" '${dir}'"
     done
     
-    cmd+=" '${dest}${common#/}'"
+    # Add destination with proper path separator
+    local full_dest="${dest}/${common#/}"
+    full_dest="${full_dest//\/\//\/}"  # Remove double slashes
+    cmd+=" '${full_dest}'"
     echo "$cmd"
 }
 
@@ -125,6 +128,25 @@ execute_sync() {
         printf "(verbose)  >>> %s\n" "${excludes[@]}"
     fi
     
+    # handle backup snapshot system if NB_SNAPSHOTS is set and > 1
+    local original_dest="$dest"
+    local is_full_backup=${IS_FULL_BACKUP:-0}  # Set by sync_all_process, default 0
+    
+    # use global NB_SNAPSHOTS configuration
+    if [[ -n "$NB_SNAPSHOTS" ]] && [[ "$NB_SNAPSHOTS" -gt 1 ]]; then
+        [[ $VERBOSE -eq 1 ]] && echo "(verbose) Snapshot system enabled with NB_SNAPSHOTS=$NB_SNAPSHOTS"
+        
+        # display snapshot info if not in dry-run
+        if [[ $DRY_RUN -eq 0 ]]; then
+            display_roll_info "$dest" "$NB_SNAPSHOTS" "$is_full_backup"
+        fi
+        
+        # get snapshot destination (latest/ for individual sync, datetime/ for full backup)
+        dest=$(get_snapshot_dest "$dest" "$NB_SNAPSHOTS" "$is_full_backup")
+        
+        [[ $VERBOSE -eq 1 ]] && echo "(verbose) Destination adjusted to: $dest"
+    fi
+    
     # determine common prefix (eg. two dirs: /home/user/docs/ and /home/user/pics/ -> common: /home/user/)
     local common=$(common_prefix "${dirs[@]}")
     local cmd=$(build_rsync_command excludes dirs "$dest" "$common" $DRY_RUN) # build command
@@ -134,8 +156,10 @@ execute_sync() {
         display_dry_run_info excludes dirs "$dest" "$common"
         eval "$cmd"
     else
-        # ensure destination directory exists
-        mkdir -p "${dest}${common#/}"
+        # ensure destination directory exists (add / between dest and common)
+        local full_dest="${dest}/${common#/}"
+        full_dest="${full_dest//\/\//\/}"  # Remove double slashes
+        mkdir -p "$full_dest"
         [[ $VERBOSE -eq 1 ]] && echo "Executing: $cmd"
         
         # create temporary file for rsync output
@@ -174,5 +198,4 @@ label_process() {
     for indexed_label in "${matching_labels[@]}"; do
         execute_sync "$indexed_label"
     done
-    echo
 }

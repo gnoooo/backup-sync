@@ -1,9 +1,8 @@
 #!/bin/bash
 
 # Sources
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-source "$PROJECT_ROOT/src/print_format.sh"
+source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
+source "$SRC_PATH/print_format.sh"
 
 # Script to print help messages
 

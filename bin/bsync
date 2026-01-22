@@ -2,18 +2,17 @@
 
 # Main script
 
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-SYNC_FILE="$PROJECT_ROOT/FileSync.conf"
+source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
+
+SYNC_FILE="$HOME/Documents/coding/backup-sync/FileSync.conf" # to change to ~/.config/bsync/FileSync.conf later
 
 # Source necessary scripts
-source "$PROJECT_ROOT/src/processing.sh"
-# source "$PROJECT_ROOT/src/args_parsing.sh"
-# source "$PROJECT_ROOT/src/yaml_parsing.sh"
-source "$PROJECT_ROOT/src/print_format.sh"
-source "$PROJECT_ROOT/src/print_help.sh"
+source "$SRC_PATH/processing.sh"
+# source "$SRC_PATH/args_parsing.sh"
+# source "$SRC_PATH/yaml_parsing.sh"
+source "$SRC_PATH/print_format.sh"
+source "$SRC_PATH/print_help.sh"
 
-source "$PROJECT_ROOT/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
 
 common_prefix() {
   local prefix="${1%/}"; shift

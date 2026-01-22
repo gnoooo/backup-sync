@@ -20,23 +20,31 @@
 ```
 bsync/
 ├── FileSync.conf      # Sync configuration file
-├── bsync.conf         # Global configuration (rsync options, editor, etc.)
+├── bsync.conf         # Global configuration (rsync options, snapshots, editor, etc.)
 ├── bin/
 │   └── bsync          # Main executable script
 ├── src/
 │   ├── args_parsing.sh      # CLI argument parsing
 │   ├── conf_parsing.sh      # .conf file parsing
-│   ├── sync_adding.sh       # Interactive sync addition
-│   ├── sync_editing.sh      # Existing sync editing
+│   ├── processing.sh        # Main process orchestrator
 │   ├── print_help.sh        # Help messages
-│   └── print_format.sh      # Terminal formatting and colors
+│   ├── print_format.sh      # Terminal formatting and colors
+│   └── processing/
+│       ├── label_process.sh         # Single label synchronization
+│       ├── all_labels_process.sh    # Full backup (all labels)
+│       ├── list_labels_process.sh   # Labels listing
+│       ├── add_sync_process.sh      # Interactive sync addition
+│       ├── edit_syncs_process.sh    # Configuration file editing
+│       ├── parse_conf_process.sh    # Parsed configuration display
+│       └── snapshots_manager.sh     # Snapshot rotation system
 ├── test/
-│   ├── FileSyncTest.conf         # Test configuration
-│   ├── args_parsing_test.sh      # Argument tests
-│   └── conf_parsing_test.sh      # Parsing tests
+│   ├── FileSyncTest.conf            # Test configuration
+│   ├── args_parsing_test.sh         # Argument tests
+│   ├── conf_parsing_test.sh         # Parsing tests
+│   └── roll_backup_test.sh          # Snapshot system tests
 └── doc/
     ├── README.md        # Documentation (this file)
-    ├── ARCHITECTURE.md  # Technical documentation of the project (for maintainers)
+    ├── ARCHITECTURE.md  # Technical documentation (for maintainers)
     └── LICENSE          # License terms (GPLv3)
 ```
 
@@ -152,24 +160,30 @@ vim bsync.conf
 ### Main commands
 
 ```bash
+# Full backup (all labels with timestamped snapshot)
+./bin/bsync
+
 # List all available labels
 ./bin/bsync -L
 ./bin/bsync --list-labels
 
-# Backup a specific label
+# Backup a specific label (to latest/ directory)
 ./bin/bsync -l coding
 ./bin/bsync --label photos
 
 # Dry-run mode (simulation without execution)
 ./bin/bsync -l coding --dry-run
 ./bin/bsync -l coding -n
+./bin/bsync -n     # Full backup dry-run
 
 # Verbose mode for more details
 ./bin/bsync -l coding --verbose
 ./bin/bsync -l coding -v
+./bin/bsync -v     # Full backup verbose
 
-# Combination dry-run + verbose TO BE IMPLEMENTED
+# Combination dry-run + verbose
 ./bin/bsync -l coding -nv
+./bin/bsync -nv    # Full backup dry-run + verbose
 
 # Add a new sync configuration
 ./bin/bsync --add-sync

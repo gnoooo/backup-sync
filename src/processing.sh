@@ -3,16 +3,16 @@
 # Script to process sync operations based on parsed configurations
 
 # Sources
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-source "$PROJECT_ROOT/src/conf_parsing.sh"
-source "$PROJECT_ROOT/src/args_parsing.sh"
+source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
+source "$SRC_PATH/conf_parsing.sh"
+source "$SRC_PATH/args_parsing.sh"
 
-source "$PROJECT_ROOT/src/processing/list_labels_process.sh"
-source "$PROJECT_ROOT/src/processing/label_process.sh"
-source "$PROJECT_ROOT/src/processing/add_sync_process.sh"
-source "$PROJECT_ROOT/src/processing/edit_syncs_process.sh"
-source "$PROJECT_ROOT/src/processing/parse_conf_process.sh"
+source "$SRC_PATH/processing/list_labels_process.sh"
+source "$SRC_PATH/processing/all_labels_process.sh"
+source "$SRC_PATH/processing/label_process.sh"
+source "$SRC_PATH/processing/add_sync_process.sh"
+source "$SRC_PATH/processing/edit_syncs_process.sh"
+source "$SRC_PATH/processing/parse_conf_process.sh"
 
 # main process 
 main_process() {
@@ -25,12 +25,17 @@ main_process() {
             add_sync
         fi
         exit 0
+        
+    elif [[ $ALL_LABELS -eq 1 ]]; then
+        # Process sync for all labels
+        all_labels_process
+        exit 0
 
     elif [[ -n "$LABEL" ]]; then
         # Process sync for the given label
         label_process
-
         exit 0
+
     elif [[ $ADD_SYNC -eq 1 ]]; then
         # Add a new sync configuration
         add_sync

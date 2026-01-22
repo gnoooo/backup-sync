@@ -5,6 +5,7 @@
 
 # Arguments variables
 LABEL=""       # specific label to process
+ALL_LABELS=0          # bool to indicate if we want to process all labels
 LIST_LABELS=0  # bool to indicate if we just want to list labels
 ADD_SYNC=0     # bool to indicate if we are adding a sync (so launch the add_sync flow)
 EDIT_SYNCS=0   # bool to indicate if we are editing syncs (so open the config YAML in editor)
@@ -55,6 +56,7 @@ pre_parse() {
 #   --add-sync/-a
 #   --edit-syncs/-e
 #   --help/-h
+# if bsync is alone -> synchronize all config (sync all labels)
 parse_args() {
     # pre-parse long options
     local pre_args=() # array to hold pre-parsed args
@@ -82,6 +84,7 @@ parse_args() {
 # Conflict definitions
 declare -A CONFLICTS=(
     [LABEL]="LIST_LABELS ADD_SYNC EDIT_SYNCS PARSE_CONF"
+    [ALL_LABELS]="LABEL LIST_LABELS ADD_SYNC EDIT_SYNCS PARSE_CONF"
     [LIST_LABELS]="EDIT_SYNCS PARSE_CONF"
     [ADD_SYNC]="EDIT_SYNCS PARSE_CONF"
     [EDIT_SYNCS]="PARSE_CONF"
@@ -110,6 +113,15 @@ check_args() {
         printf '%bError:%b Label must not start with a dash (%s)\n' \
             "$RED$BOLD" "$RESET" "$LABEL" >&2
         return 1
+    fi
+
+    if [[ -z $LABEL && \
+        $LIST_LABELS -eq 0 && \
+        $ADD_SYNC -eq 0 && \
+        $EDIT_SYNCS -eq 0 && \
+        $PARSE_CONF -eq 0 \
+    ]]; then
+        ALL_LABELS=1
     fi
 
     return 0

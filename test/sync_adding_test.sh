@@ -46,7 +46,7 @@ echo ""
 }
 
 echo ""
-echo "$(change_color "$GREEN")✓ Test 1 completed$(change_color "$RESET")"
+echo "$(change_color "$GREEN")OK: Test 1 completed$(change_color "$RESET")"
 echo ""
 
 # Test 2: Duplicate label
@@ -65,7 +65,7 @@ echo ""
 }
 
 echo ""
-echo "$(change_color "$GREEN")✓ Test 2 completed$(change_color "$RESET")"
+echo "$(change_color "$GREEN")OK: Test 2 completed$(change_color "$RESET")"
 echo ""
 
 # Test 3: Minimal config (no exclusions)
@@ -84,7 +84,7 @@ echo ""
 }
 
 echo ""
-echo "$(change_color "$GREEN")✓ Test 3 completed$(change_color "$RESET")"
+echo "$(change_color "$GREEN")OK: Test 3 completed$(change_color "$RESET")"
 echo ""
 
 # Summary

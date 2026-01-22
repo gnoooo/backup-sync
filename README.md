@@ -8,6 +8,7 @@ An automated backup tool using `rsync` to synchronize folders and files to a NAS
 - Synchronization of multiple folders simultaneously
 - Exclusion management per folder or file
 - Uses rsync for efficient and incremental transfers
+- **Backup rotation system with incremental backups** (keeps N versions with hard-linking)
 - Simple configuration via .conf file (INI format)
 - Support for duplicate labels (multiple configurations with the same name)
 - Support for relative paths with `~`
@@ -19,23 +20,31 @@ An automated backup tool using `rsync` to synchronize folders and files to a NAS
 ```
 bsync/
 ├── FileSync.conf      # Sync configuration file
-├── bsync.conf         # Global configuration (rsync options, editor, etc.)
+├── bsync.conf         # Global configuration (rsync options, snapshots, editor, etc.)
 ├── bin/
 │   └── bsync          # Main executable script
 ├── src/
 │   ├── args_parsing.sh      # CLI argument parsing
 │   ├── conf_parsing.sh      # .conf file parsing
-│   ├── sync_adding.sh       # Interactive sync addition
-│   ├── sync_editing.sh      # Existing sync editing
+│   ├── processing.sh        # Main process orchestrator
 │   ├── print_help.sh        # Help messages
-│   └── print_format.sh      # Terminal formatting and colors
+│   ├── print_format.sh      # Terminal formatting and colors
+│   └── processing/
+│       ├── label_process.sh         # Single label synchronization
+│       ├── all_labels_process.sh    # Full backup (all labels)
+│       ├── list_labels_process.sh   # Labels listing
+│       ├── add_sync_process.sh      # Interactive sync addition
+│       ├── edit_syncs_process.sh    # Configuration file editing
+│       ├── parse_conf_process.sh    # Parsed configuration display
+│       └── snapshots_manager.sh     # Snapshot rotation system
 ├── test/
-│   ├── FileSyncTest.conf         # Test configuration
-│   ├── args_parsing_test.sh      # Argument tests
-│   └── conf_parsing_test.sh      # Parsing tests
+│   ├── FileSyncTest.conf            # Test configuration
+│   ├── args_parsing_test.sh         # Argument tests
+│   ├── conf_parsing_test.sh         # Parsing tests
+│   └── roll_backup_test.sh          # Snapshot system tests
 └── doc/
-    ├── README.md        # Documentation (this file)
-    ├── ARCHITECTURE.md  # Technical documentation of the project (for maintainers)
+    ├── README.md        # Documentation
+    ├── ARCHITECTURE.md  # Technical documentation (for maintainers)
     └── LICENSE          # License terms (GPLv3)
 ```
 
@@ -151,24 +160,30 @@ vim bsync.conf
 ### Main commands
 
 ```bash
+# Full backup (all labels with timestamped snapshot)
+./bin/bsync
+
 # List all available labels
 ./bin/bsync -L
 ./bin/bsync --list-labels
 
-# Backup a specific label
+# Backup a specific label (to latest/ directory)
 ./bin/bsync -l coding
 ./bin/bsync --label photos
 
 # Dry-run mode (simulation without execution)
 ./bin/bsync -l coding --dry-run
 ./bin/bsync -l coding -n
+./bin/bsync -n     # Full backup dry-run
 
 # Verbose mode for more details
 ./bin/bsync -l coding --verbose
 ./bin/bsync -l coding -v
+./bin/bsync -v     # Full backup verbose
 
-# Combination dry-run + verbose TO BE IMPLEMENTED
+# Combination dry-run + verbose
 ./bin/bsync -l coding -nv
+./bin/bsync -nv    # Full backup dry-run + verbose
 
 # Add a new sync configuration
 ./bin/bsync --add-sync
@@ -208,6 +223,89 @@ sudo apt install rsync    # Debian/Ubuntu
 sudo pacman -S rsync      # Arch Linux
 brew install rsync        # macOS
 ```
+
+## Backup Roll System
+
+The backup roll system creates **timestamped snapshots** for full backups while using a dedicated directory for individual syncs.
+
+### How it works
+
+#### Individual label sync (current behavior)
+When you sync a specific label (e.g., `bsync -l coding`):
+- Files are saved to `dest/latest/`
+- Each sync **overwrites** the previous one (standard rsync behavior)
+- No rotation, always uses the same `latest/` directory
+
+#### Full backup (future `bsync all` - not yet implemented)
+When you run a full backup (all labels at once):
+- A new timestamped directory is created: `dest/2026-01-22_14-30-45/`
+- ALL labels from that session are saved in this timestamped snapshot
+- Old snapshots are automatically removed, keeping only the N most recent (N = NB_ROLLS)
+
+**Directory structure example:**
+```
+/mnt/nas/backups/
+├── latest/              # Individual syncs (bsync -l label)
+│   ├── coding/
+│   └── pictures/
+├── 2026-01-22_14-30-45/ # Full backup snapshot
+│   ├── coding/
+│   └── pictures/
+├── 2026-01-21_09-15-32/ # Previous full backup
+│   ├── coding/
+│   └── pictures/
+└── 2026-01-20_18-42-10/ # Older full backup
+    ├── coding/
+    └── pictures/
+```
+
+### Configuration
+
+#### Global configuration (bsync.conf)
+
+```bash
+NB_SNAPSHOTS=5    # Keep 5 timestamped snapshots for full backups
+```
+
+**Note:** The snapshot rotation is configured globally only. All labels share the same `NB_SNAPSHOTS` setting to avoid technical disparities between backup directories.
+
+### Behavior summary
+
+| Command | Destination | Behavior |
+|---------|-------------|----------|
+| `bsync -l coding` | `dest/latest/` | Overwrites previous individual sync |
+| `bsync all` (future) | `dest/YYYY-MM-DD_HH-MM-SS/` | Creates new timestamped snapshot |
+| `NB_SNAPSHOTS=0` or `=1` | `dest/` | Direct sync (no subdirectories) |
+
+### Snapshot cleanup
+
+When creating a new full backup, the system automatically removes old snapshots to keep only the N most recent:
+- If you have `NB_SNAPSHOTS=5` and create a 6th snapshot
+- The oldest snapshot is automatically deleted
+- The `latest/` directory is never deleted (used for individual syncs)
+
+### Viewing backup status
+
+When running a backup with rotation enabled:
+
+```
+Backup Snapshot System:
+  Base destination: /mnt/nas/backups/
+  Keeping: 5 snapshots
+  Mode: Individual sync (latest/)
+
+Existing snapshots:
+  >>> 2026-01-22_14-30-45  (10.2G)
+  >>> 2026-01-21_09-15-32  (10.1G)
+  >>> 2026-01-20_18-42-10  (9.8G)
+
+Individual sync directory:
+  >>> latest/  (5.3G)
+```
+
+### Disabling the roll system
+
+Set `NB_SNAPSHOTS=0` or `NB_SNAPSHOTS=1` in [bsync.conf](bsync.conf) to disable rotation for direct synchronization (traditional rsync behavior without subdirectories).
 
 
 ## How it works with rsync
@@ -312,10 +410,11 @@ $ ./bin/bsync -l coding
 - No-color mod for terminal that don't support colors
 - `-p / --pull` option to sync the data from NAS to computer
 - Rolling backup system (configurable in config, by default, 5)
+- Install script
 
 ## License
 
-Licensed under the GPL-3.0-or-later License. See the LICENSE file for more details.
+Licensed under the GPL-3.0-or-later License. See the [LICENSE](https://gitlab.com/gnoooo/backup-sync/-/blob/master/LICENSE?ref_type=heads) file for more details.
 
 ## Contributing
 
