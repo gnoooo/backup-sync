@@ -457,11 +457,30 @@ Note: There is a better control in `echo -e`, `change_color()` is useful if you'
 - **Local:** Systematic `local` in functions
 - **References:** `local -n` to pass arrays
 
+### Adding a script in `processing/`
+The `processing/` folder contains modular scripts that handle specific CLI arguments. Each script implements a distinct feature or operation mode.
+
+**Naming convention:**
+- **Main scripts (`*_process.sh`):** Handle a specific CLI argument/mode directly
+  - `label_process.sh` : handles `-l/--label` argument
+  - `add_sync_process.sh` : handles `-a/--add-sync` argument
+  - `all_labels_process.sh` : handles full backup mode (no args)
+  - `list_labels_process.sh` : handles `-L/--list-labels` argument
+
+- **Auxiliary scripts (other suffixes):** Support functionality for complex features
+  - `snapshots_manager.sh` : snapshot rotation logic (used by multiple processes)
+  - Could be `*_helper.sh`, `*_manager.sh`, `*_utils.sh`, etc.
+
+**When to split a script:**
+If a `*_process.sh` file becomes too large or contains distinct logical blocks, extract reusable functions into separate auxiliary scripts. This maintains clarity and enables code reuse across multiple processes.
+
+**Integration steps:**
+1. Create the script in `src/processing/`
+2. Source it in `src/processing.sh`
+3. Call the main function from `main_process()` based on argument flags
+
 ### Tilde expansion
-All user paths are expanded:
-```bash
-value="${value/#\~/$HOME}"
-```
+All user paths are expanded via Bash.
 
 ### Path handling
 - Trailing slash removal

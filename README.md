@@ -409,8 +409,10 @@ $ ./bin/bsync -l coding
 ## Incoming
 - No-color mod for terminal that don't support colors
 - `-p / --pull` option to sync the data from NAS to computer
-- Rolling backup system (configurable in config, by default, 5)
 - Install script
+- Auto-push with anacron or systemctl
+    - additionnal scripts, outside of the project
+    - maybe create an option to set the auto-pull ?
 
 ## License
 
