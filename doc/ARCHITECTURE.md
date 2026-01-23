@@ -142,13 +142,13 @@ elif [[ $PARSE_CONF -eq 1 ]]; then
 fi
 ```
 
-### 5. Snapshot Management (`src/processing/snapshots_manager.sh`)
+### 5. Snapshot management (`src/processing/snapshots_manager.sh`)
 
 The snapshot system manages timestamped backups with automatic rotation.
 
 **Global state:**
 ```bash
-SNAPSHOT_DATETIME=""  # Shared timestamp for entire backup session
+SNAPSHOT_DATETIME=""  # Shared timestamp for entire backup session, in bsync.conf
 ```
 
 **Core functions:**
@@ -166,17 +166,17 @@ Determines backup destination based on mode:
 
 **Individual sync (`is_full_backup=0`):**
 ```
-/dest/latest/           # Always uses same directory (oversync)
+latest/           # Always uses same directory (oversync)
 ```
 
 **Full backup (`is_full_backup=1`):**
 ```
-/dest/2026-01-22_18-42-04/     # Timestamped snapshot
+snapshots/     # Timestamped snapshot
 ```
 
-**No rotation (`NB_SNAPSHOTS ≤ 1`):**
+**No rotation (`NB_SNAPSHOTS <= 1`):**
 ```
-/dest/                  # Direct sync
+snapshots/                  # Direct sync
 ```
 
 #### `cleanup_old_snapshots(dest_base, nb_snapshots)`
@@ -199,16 +199,16 @@ Shows backup status:
 ├── latest/                    # Individual syncs (bsync -l label)
 │   ├── home/gno/Documents/
 │   └── home/gno/Pictures/
-├── 2026-01-22_18-42-04/      # Full backup snapshot
-│   ├── home/gno/Documents/
-│   └── home/gno/Pictures/
-├── 2026-01-21_14-30-15/      # Previous snapshot
-│   └── ...
-└── 2026-01-20_09-15-00/      # Older snapshot
-    └── ...
+└── snapshots/
+    ├── 2026-01-22_18-42-04/      # Full backup snapshot
+    │   └── ... # all labels data
+    ├── 2026-01-21_14-30-15/      # Previous snapshot
+    │   └── ... # all labels data
+    └── 2026-01-20_09-15-00/      # Older snapshot
+        └── ... # all labels data
 ```
 
-### 6. Full Backup Process (`src/processing/all_labels_process.sh`)
+### 6. Full backup process (`src/processing/all_labels_process.sh`)
 
 Orchestrates complete system backup with snapshots.
 

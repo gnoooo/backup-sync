@@ -224,7 +224,7 @@ sudo pacman -S rsync      # Arch Linux
 brew install rsync        # macOS
 ```
 
-## Backup Roll System
+## Backup roll system
 
 The backup roll system creates **timestamped snapshots** for full backups while using a dedicated directory for individual syncs.
 
@@ -236,27 +236,27 @@ When you sync a specific label (e.g., `bsync -l coding`):
 - Each sync **overwrites** the previous one (standard rsync behavior)
 - No rotation, always uses the same `latest/` directory
 
-#### Full backup (future `bsync all` - not yet implemented)
+#### Full backup
 When you run a full backup (all labels at once):
-- A new timestamped directory is created: `dest/2026-01-22_14-30-45/`
+- A new timestamped directory is created: `snapshots/2026-01-22_14-30-45/`
 - ALL labels from that session are saved in this timestamped snapshot
 - Old snapshots are automatically removed, keeping only the N most recent (N = NB_ROLLS)
 
 **Directory structure example:**
 ```
 /mnt/nas/backups/
-├── latest/              # Individual syncs (bsync -l label)
+├── latest/               # Individual syncs (bsync -l label)
 │   ├── coding/
 │   └── pictures/
-├── 2026-01-22_14-30-45/ # Full backup snapshot
-│   ├── coding/
-│   └── pictures/
-├── 2026-01-21_09-15-32/ # Previous full backup
-│   ├── coding/
-│   └── pictures/
-└── 2026-01-20_18-42-10/ # Older full backup
-    ├── coding/
-    └── pictures/
+└── snapshots/
+    ├── 2026-01-22_14-30-45/  # Full backup snapshot
+    │   └── ... # all labels data
+    │
+    ├── 2026-01-21_09-15-32/  # Previous full backupsnapshot
+    │   └── ... # all labels data
+    │
+    └── 2026-01-20_18-42-10/  # Oldest full backup
+        └── ... # all labels data
 ```
 
 ### Configuration

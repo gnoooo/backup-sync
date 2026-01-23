@@ -7,9 +7,6 @@
 source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
 source "$SRC_PATH/print_format.sh"
 
-# global variable to store the current snapshot datetime (shared across all labels in a session)
-SNAPSHOT_DATETIME=""
-
 # get or create snapshot datetime for this session
 get_snapshot_datetime() {
     # Use existing SNAPSHOT_DATETIME if already set (by all_labels_process)
