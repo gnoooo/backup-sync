@@ -14,6 +14,54 @@
 - Support for relative paths with `~`
 - Dry-run mode to test without executing
 - Verbose mode for detailed tracking
+- **Automatic path detection** (works in development and installed modes)
+- **Easy installation/uninstallation** scripts included
+
+## Installation
+
+### System-wide installation
+
+```bash
+sudo ./install.sh
+```
+
+This installs:
+- Binary to `/usr/local/bin/bsync`
+- Sources to `/usr/local/share/backup-sync/src/`
+- Documentation to `/usr/local/share/doc/backup-sync/`
+- Config templates to `~/.config/bsync/`
+
+After installation, edit your configuration:
+
+```bash
+vim ~/.config/bsync/bsync.conf      # Global settings
+vim ~/.config/bsync/FileSync.conf   # Backup definitions
+```
+
+Or use built-in commands:
+
+```bash
+bsync -e    # Edit FileSync.conf
+bsync -a    # Add new backup interactively
+```
+
+### Development mode
+
+Run directly from the project directory without installation:
+
+```bash
+./bin/bsync --help
+```
+
+The script automatically detects development mode and uses local configuration files.
+
+### Uninstallation
+
+```bash
+sudo ./uninstall.sh
+```
+
+This removes all system files and optionally removes user configuration.
 
 ## Project structure
 
@@ -137,65 +185,50 @@ RSYNC_OPT="-avh --info=progress2"
 RSYNC_OUT=""  # empty = console, &2>/dev/null = silent, etc.
 ```
 
-## Installation
-
-```bash
-# Clone the repository
-git clone <repo-url> bsync
-cd bsync
-
-# Make the main script executable
-chmod +x bin/bsync
-
-# Create your configuration
-cp FileSync.conf FileSync.conf.backup
-vim FileSync.conf
-
-# Configure global options
-vim bsync.conf
-```
-
 ## Usage
 
 ### Main commands
 
 ```bash
+# Note: After installation, use 'bsync' directly
+# In development mode, use './bin/bsync'
+
 # Full backup (all labels with timestamped snapshot)
-./bin/bsync
+bsync
 
 # List all available labels
-./bin/bsync -L
-./bin/bsync --list-labels
+bsync -L
+bsync --list-labels
 
 # Backup a specific label (to latest/ directory)
-./bin/bsync -l coding
-./bin/bsync --label photos
+bsync -l coding
+bsync --label photos
 
 # Dry-run mode (simulation without execution)
-./bin/bsync -l coding --dry-run
-./bin/bsync -l coding -n
-./bin/bsync -n     # Full backup dry-run
+bsync -l coding --dry-run
+bsync -l coding -n
+bsync -n     # Full backup dry-run
 
 # Verbose mode for more details
-./bin/bsync -l coding --verbose
-./bin/bsync -l coding -v
-./bin/bsync -v     # Full backup verbose
+bsync -l coding --verbose
+bsync -l coding -v
+bsync -v     # Full backup verbose
 
 # Combination dry-run + verbose
-./bin/bsync -l coding -nv
-./bin/bsync -nv    # Full backup dry-run + verbose
+bsync -l coding -nv
+bsync -nv    # Full backup dry-run + verbose
 
 # Add a new sync configuration
-./bin/bsync --add-sync
-./bin/bsync -a
+bsync --add-sync
+bsync -a
 
 # Edit existing configurations
-./bin/bsync --edit-syncs
-./bin/bsync -e
+bsync --edit-syncs
+bsync -e
 
 # Display help
-./bin/bsync --help
-./bin/bsync -h
+bsync --help
+bsync -h
 ```
 
 ### Available options
@@ -315,6 +348,17 @@ sudo mount -t cifs //192.168.1.100/backup /mnt/nas -o username=user
 
 Licensed under the GPL-3.0-or-later License. See the LICENSE file for more details.
 
+## System requirements
+
+**Required:**
+- bash >= 4.0 (for associative arrays)
+- rsync (file synchronization)
+- script (util-linux, for progress monitoring)
+- coreutils (tr, tail, grep, etc.)
+
+**Optional:**
+- vim/nano/other text editor (configurable via EDITOR variable)
+
 ## Contributing
 
 Contributions are welcome! To contribute:
@@ -323,6 +367,10 @@ Contributions are welcome! To contribute:
 2. Create a branch for your feature
 3. Test your changes with the test scripts
 4. Submit a pull request
+
+## Technical documentation
+
+For detailed technical information about the architecture, see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Author
 

@@ -30,25 +30,76 @@ backup-sync/
 │   ├── sync_adding_test.sh      # Interactive configuration addition testing
 │   ├── roll_backup_test.sh      # Snapshot system testing
 │   └── FileSyncTest.conf        # Synchronization definitions test
-│
+├── install.sh               # System-wide installation script
+├── uninstall.sh             # Uninstallation script
 ├── bsync.conf               # Global configuration (rsync, snapshots, editor, etc.)
 └── FileSync.conf            # Synchronization definitions
 ```
+
+## Path management system
+
+`bsync` automatically detects its execution context and adjusts paths accordingly. This allows the tool to work seamlessly in both development and installed environments without any configuration.
+
+### Detection mechanism
+
+Located in `bin/bsync`, the detection checks for the presence of `install.sh`:
+
+```bash
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [[ -f "$SCRIPT_DIR/../install.sh" ]]; then
+    # Development mode
+    PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+    export SRC_PATH="$PROJECT_ROOT/src"
+    CONF_DIR="$PROJECT_ROOT"
+else
+    # Installed mode
+    export SRC_PATH="/usr/local/share/backup-sync/src"
+    CONF_DIR="$HOME/.config/bsync"
+fi
+```
+
+### Exported variables
+
+These variables are exported and available to all child scripts:
+
+- `SRC_PATH`: Path to source scripts directory
+- `SYNC_FILE`: Path to FileSync.conf configuration file
+
+**Benefits:**
+- No hardcoded paths in any script
+- No need for a separate `paths.conf` file
+- Seamless transition between development and production
+- All scripts access paths through environment variables
 
 ## Execution flow
 
 ### 1. Entry point (`bin/bsync`)
 
 **Responsibilities:**
-- Path initialization (`PROJECT_ROOT`, `SYNC_FILE`)
+- Automatic path detection (development vs installed mode)
+- Global configuration loading
 - Module loading
 - Argument parsing with `parse_args()`
 - Validation with `check_args()`
 - Dispatch to `main_process()`
 
-**Global variables defined:**
-- `PROJECT_ROOT`: Project root
-- `SYNC_FILE`: Path to FileSync.conf
+**Path detection mechanism:**
+The script automatically detects its execution context:
+
+- **Development mode** (if `install.sh` exists alongside the script):
+  - `SRC_PATH` = `<project_root>/src/`
+  - `CONF_DIR` = `<project_root>/`
+  - Uses project directory configuration files
+
+- **Installed mode** (running from `/usr/local/bin/`):
+  - `SRC_PATH` = `/usr/local/share/backup-sync/src/`
+  - `CONF_DIR` = `~/.config/bsync/`
+  - Uses user configuration directory
+
+**Global variables exported:**
+- `SRC_PATH`: Path to source scripts (exported for all child scripts)
+- `SYNC_FILE`: Path to FileSync.conf (exported)
 - `common_prefix()`: Utility function to extract common path prefix
 
 ### 2. Argument parsing (`src/args_parsing.sh`)
@@ -559,6 +610,53 @@ bsync [no args]
        └─> [PARSE] parse_conf_process (debug)
 ```
 
+## Installation and deployment
+
+### Installation script (`install.sh`)
+
+Installs bsync system-wide with proper permissions:
+
+```bash
+sudo ./install.sh
+```
+
+**Installation locations:**
+- Binary: `/usr/local/bin/bsync`
+- Sources: `/usr/local/share/backup-sync/src/`
+- Documentation: `/usr/local/share/doc/backup-sync/`
+- User config: `~/.config/bsync/` (created if doesn't exist)
+
+**What it does:**
+1. Creates system directories
+2. Installs binary with execute permissions
+3. Copies source files with appropriate permissions
+4. Copies documentation
+5. Creates user configuration templates (if they don't exist)
+
+### Uninstallation script (`uninstall.sh`)
+
+Removes bsync from the system:
+
+```bash
+sudo ./uninstall.sh
+```
+
+**Actions:**
+1. Removes binary from `/usr/local/bin/`
+2. Removes source files from `/usr/local/share/backup-sync/`
+3. Removes documentation
+4. Prompts before removing user configuration
+
+### Development mode
+
+Run directly from project directory without installation:
+
+```bash
+./bin/bsync --help
+```
+
+The script detects development mode automatically and uses local paths.
+
 ## Future extension
 
 ### Adding a new feature
@@ -621,5 +719,5 @@ See `test/` folder:
 
 ---
 
-**Last updated:** January 2026  
+**Last updated:** January 26, 2026  
 **Maintainer:** Gno.

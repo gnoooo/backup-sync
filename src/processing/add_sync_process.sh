@@ -3,10 +3,9 @@
 # Script to add a sync (label, directories to synchronize, exclusions, destination)
 
 # Sources
-source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
 source "$SRC_PATH/print_format.sh"
 
-SYNC_FILE="$HOME/Documents/coding/backup-sync/FileSync.conf"
+# SYNC_FILE is exported from main bsync script
 
 # get directories
 get_directories() {

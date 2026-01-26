@@ -3,7 +3,6 @@
 # Script to process sync operations based on parsed configurations
 
 # Sources
-source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
 source "$SRC_PATH/conf_parsing.sh"
 source "$SRC_PATH/args_parsing.sh"
 

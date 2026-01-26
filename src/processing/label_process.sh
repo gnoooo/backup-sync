@@ -3,7 +3,6 @@
 # Process sync for a given label
 
 # Sources
-source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
 source "$SRC_PATH/conf_parsing.sh"
 source "$SRC_PATH/print_format.sh"
 source "$SRC_PATH/processing/snapshots_manager.sh"

@@ -3,7 +3,6 @@
 # Process sync for all labels (full backup mode)
 
 # Sources
-source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
 source "$SRC_PATH/processing/label_process.sh"
 
 # main sync all processing function

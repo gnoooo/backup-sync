@@ -4,7 +4,6 @@
 # Creates timestamped snapshots with rotation
 
 # Sources
-source "$HOME/Documents/coding/backup-sync/bsync.conf" # to change to ~/.config/bsync/bsync.conf later
 source "$SRC_PATH/print_format.sh"
 
 # get or create snapshot datetime for this session

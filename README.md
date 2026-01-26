@@ -14,6 +14,38 @@ An automated backup tool using `rsync` to synchronize folders and files to a NAS
 - Support for relative paths with `~`
 - Dry-run mode to test without executing
 - Verbose mode for detailed tracking
+- **Automatic path detection** (works in development and installed modes)
+- **Easy installation/uninstallation** scripts included
+
+## Installation
+
+### System-wide installation
+
+```bash
+sudo ./install.sh
+```
+
+This installs:
+- Binary to `/usr/local/bin/bsync`
+- Sources to `/usr/local/share/backup-sync/src/`
+- Documentation to `/usr/local/share/doc/backup-sync/`
+- Config templates to `~/.config/bsync/`
+
+### Development mode
+
+Run directly without installation:
+
+```bash
+./bin/bsync --help
+```
+
+The script automatically detects if it's running from the project directory.
+
+### Uninstallation
+
+```bash
+sudo ./uninstall.sh
+```
 
 ## Project structure
 
@@ -139,21 +171,61 @@ RSYNC_OUT=""  # empty = console, &2>/dev/null = silent, etc.
 
 ## Installation
 
+### Quick install (recommended)
+
 ```bash
 # Clone the repository
-git clone <repo-url> bsync
-cd bsync
+git clone https://gitlab.com/gnoooo/backup-sync.git
+cd backup-sync
 
+# Install system-wide
+sudo ./install.sh
+```
+
+This will install bsync to `/usr/local/bin/` and create configuration files in `~/.config/bsync/`.
+
+### Manual configuration
+
+After installation, edit your configuration files:
+
+```bash
+# Edit global configuration
+vim ~/.config/bsync/bsync.conf
+
+# Edit backup definitions
+bsync -e
+# or
+vim ~/.config/bsync/FileSync.conf
+```
+
+### Development mode
+
+Run directly from the project directory without installation:
+
+```bash
 # Make the main script executable
 chmod +x bin/bsync
 
-# Create your configuration
-cp FileSync.conf FileSync.conf.backup
-vim FileSync.conf
-
-# Configure global options
-vim bsync.conf
+# Run from project directory
+./bin/bsync --help
 ```
+
+### Uninstallation
+
+```bash
+sudo ./uninstall.sh
+```
+
+### System dependencies
+
+**Required:**
+- bash >= 4.0
+- rsync
+- script (util-linux)
+- coreutils (tr, tail, grep, etc.)
+
+**Optional:**
+- vim/nano/other text editor (set via EDITOR variable)
 
 ## Usage
 
@@ -161,20 +233,22 @@ vim bsync.conf
 
 ```bash
 # Full backup (all labels with timestamped snapshot)
+bsync
+# or in development mode:
 ./bin/bsync
 
 # List all available labels
-./bin/bsync -L
-./bin/bsync --list-labels
+bsync -L
+bsync --list-labels
 
 # Backup a specific label (to latest/ directory)
-./bin/bsync -l coding
-./bin/bsync --label photos
+bsync -l coding
+bsync --label photos
 
 # Dry-run mode (simulation without execution)
-./bin/bsync -l coding --dry-run
-./bin/bsync -l coding -n
-./bin/bsync -n     # Full backup dry-run
+bsync -l coding --dry-run
+bsync -l coding -n
+bsync -n     # Full backup dry-run
 
 # Verbose mode for more details
 ./bin/bsync -l coding --verbose
@@ -275,14 +349,14 @@ NB_SNAPSHOTS=5    # Keep 5 timestamped snapshots for full backups
 |---------|-------------|----------|
 | `bsync -l coding` | `dest/latest/` | Overwrites previous individual sync |
 | `bsync all` (future) | `dest/YYYY-MM-DD_HH-MM-SS/` | Creates new timestamped snapshot |
-| `NB_SNAPSHOTS=0` or `=1` | `dest/` | Direct sync (no subdirectories) |
+| `NB_SNAPSHOTS=0` or `=1` | `dest/YYYY-MM-DD_HH-MM-SS/` | Only one subdirectory |
 
 ### Snapshot cleanup
 
 When creating a new full backup, the system automatically removes old snapshots to keep only the N most recent:
 - If you have `NB_SNAPSHOTS=5` and create a 6th snapshot
 - The oldest snapshot is automatically deleted
-- The `latest/` directory is never deleted (used for individual syncs)
+- The `latest/` directory is never deleted (used for individual syncs), get overwrited if you have newer data on your device
 
 ### Viewing backup status
 
@@ -409,14 +483,16 @@ $ ./bin/bsync -l coding
 ## Incoming
 - No-color mod for terminal that don't support colors
 - `-p / --pull` option to sync the data from NAS to computer
-- Install script
 - Auto-push with anacron or systemctl
     - additionnal scripts, outside of the project
-    - maybe create an option to set the auto-pull ?
+    - maybe create an option to set the auto-pull?
+- Bugfixes
+    1. `(verbose) Create...` folder created?
+    2. snapshots count doesn't work well?
 
 ## License
 
-Licensed under the GPL-3.0-or-later License. See the [LICENSE](https://gitlab.com/gnoooo/backup-sync/-/blob/master/LICENSE?ref_type=heads) file for more details.
+Licensed under the GPL-3.0-or-later License. See the [LICENSE](LICENSE) file for more details.
 
 ## Contributing
 
