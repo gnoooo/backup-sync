@@ -20,7 +20,7 @@ validate_label() {
 }
 
 # build rsync command as an array (no eval: paths with spaces/quotes are safe)
-# Usage: build_rsync_command cmd_array excludes_array dirs_array dest
+# Usage: build_rsync_command cmd_array excludes_array dirs_array dest [link_dest]
 # Sources are sent with --relative, so each one keeps its full absolute path
 # under dest (ex: ~/Pictures/Wallpapers -> dest/home/user/Pictures/Wallpapers)
 build_rsync_command() {
@@ -28,6 +28,7 @@ build_rsync_command() {
     local -n excludes_ref=$2
     local -n dirs_ref=$3
     local dest=$4
+    local link_dest=$5   # previous snapshot: unchanged files become hard links
 
     local -a opts=()
     read -ra opts <<< "$RSYNC_OPT"
@@ -36,6 +37,7 @@ build_rsync_command() {
     cmd_ref=(rsync "${opts[@]}" --relative --info=progress2 --outbuf=L)
     [[ $DRY_RUN -eq 1 ]] && cmd_ref+=(-n)
     [[ $VERBOSE -eq 1 ]] && cmd_ref+=(--verbose)
+    [[ -n "$link_dest" ]] && cmd_ref+=("--link-dest=$link_dest")
 
     local exc dir src
     for exc in "${excludes_ref[@]}"; do
@@ -57,8 +59,10 @@ display_dry_run_info() {
     local -n excludes_ref=$1
     local -n dirs_ref=$2
     local dest=$3
+    local link_dest=$4
 
     echo -e "${YELLOW}${BOLD}(dry-run)${RESET} ${BLUE}rsync ${GREEN}$RSYNC_OPT --relative -n${RESET} \\"
+    [[ -n "$link_dest" ]] && echo -e "  ${GREEN}--link-dest='$link_dest'${RESET} \\"
 
     local exc dir
     for exc in "${excludes_ref[@]}"; do
@@ -179,6 +183,7 @@ execute_sync() {
     fi
 
     # handle backup snapshot system if NB_SNAPSHOTS is set and > 1
+    local link_dest=""
     local is_full_backup=${IS_FULL_BACKUP:-0}  # Set by all_labels_process, default 0
 
     # use global NB_SNAPSHOTS configuration
@@ -191,16 +196,28 @@ execute_sync() {
         fi
 
         # get snapshot destination (latest/ for individual sync, snapshots/datetime/ for full backup)
+        local base_dest="${dest%/}"
         dest=$(get_snapshot_dest "$dest" "$NB_SNAPSHOTS" "$is_full_backup") || return 1
+
+        # full backup: hard-link unchanged files to the previous snapshot,
+        # so each snapshot only costs the space of what changed
+        if [[ $is_full_backup -eq 1 && "${SNAPSHOT_HARDLINKS:-1}" -eq 1 ]]; then
+            link_dest=$(get_previous_snapshot "$base_dest" "$(basename "$dest")")
+            if [[ -n "$link_dest" ]] && ! supports_hardlinks "$base_dest/snapshots"; then
+                echo -e "${YELLOW}${BOLD}Warning:${RESET} ${YELLOW}hard links not supported on '$base_dest', snapshots will be full copies.${RESET}" >&2
+                link_dest=""
+            fi
+            [[ $VERBOSE -eq 1 && -n "$link_dest" ]] && echo "(verbose) Hard-linking unchanged files to: $link_dest"
+        fi
 
         [[ $VERBOSE -eq 1 ]] && echo "(verbose) Destination adjusted to: $dest"
     fi
 
     local -a cmd=()
-    build_rsync_command cmd excludes dirs "$dest"
+    build_rsync_command cmd excludes dirs "$dest" "$link_dest"
 
     if [[ $DRY_RUN -eq 1 ]]; then
-        display_dry_run_info excludes dirs "$dest"
+        display_dry_run_info excludes dirs "$dest" "$link_dest"
     else
         # latest/ or snapshot dir (inside an existing base destination)
         mkdir -p "$dest" || return 1

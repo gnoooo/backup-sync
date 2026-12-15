@@ -61,6 +61,40 @@ cleanup_old_snapshots() {
     done
 }
 
+# print the absolute path of the newest snapshot other than the current one
+# (empty if there is none)
+# Usage: prev=$(get_previous_snapshot "/dest" "2026-01-22_14-30-45")
+get_previous_snapshot() {
+    local original_dest="${1%/}"
+    local current=$2
+    local -a snapshots=()
+    list_snapshots "$original_dest/snapshots" snapshots
+    local snap
+    for snap in "${snapshots[@]}"; do
+        if [[ "$snap" != "$current" ]]; then
+            echo "$original_dest/snapshots/$snap"
+            return 0
+        fi
+    done
+}
+
+# check that hard links can be created in a directory (not the case on
+# some SMB/CIFS shares); the result is cached per directory
+declare -g -A HARDLINK_SUPPORT=()
+supports_hardlinks() {
+    local dir=$1
+    if [[ -z "${HARDLINK_SUPPORT[$dir]}" ]]; then
+        local probe="$dir/.bsync_link_probe_$$"
+        if touch "$probe" 2>/dev/null && ln "$probe" "$probe.lnk" 2>/dev/null; then
+            HARDLINK_SUPPORT[$dir]=1
+        else
+            HARDLINK_SUPPORT[$dir]=0
+        fi
+        rm -f -- "$probe" "$probe.lnk"
+    fi
+    [[ ${HARDLINK_SUPPORT[$dir]} -eq 1 ]]
+}
+
 # get the destination path for snapshot-based backups
 # for bsync all: creates a timestamped directory
 # for individual syncs: uses "latest" directory
