@@ -184,6 +184,7 @@ execute_sync() {
 
     # handle backup snapshot system if NB_SNAPSHOTS is set and > 1
     local link_dest=""
+    local snapshot_base=""   # set when writing into a full backup snapshot
     local is_full_backup=${IS_FULL_BACKUP:-0}  # Set by all_labels_process, default 0
 
     # use global NB_SNAPSHOTS configuration
@@ -197,12 +198,16 @@ execute_sync() {
 
         # get snapshot destination (latest/ for individual sync, snapshots/datetime/ for full backup)
         local base_dest="${dest%/}"
-        dest=$(get_snapshot_dest "$dest" "$NB_SNAPSHOTS" "$is_full_backup") || return 1
+        [[ $is_full_backup -eq 1 ]] && snapshot_base="$base_dest"
+        if ! dest=$(get_snapshot_dest "$dest" "$NB_SNAPSHOTS" "$is_full_backup"); then
+            [[ -n "$snapshot_base" ]] && record_snapshot_result "$snapshot_base" 1
+            return 1
+        fi
 
         # full backup: hard-link unchanged files to the previous snapshot,
         # so each snapshot only costs the space of what changed
         if [[ $is_full_backup -eq 1 && "${SNAPSHOT_HARDLINKS:-1}" -eq 1 ]]; then
-            link_dest=$(get_previous_snapshot "$base_dest" "$(basename "$dest")")
+            link_dest=$(get_previous_snapshot "$base_dest" "")
             if [[ -n "$link_dest" ]] && ! supports_hardlinks "$base_dest/snapshots"; then
                 echo -e "${YELLOW}${BOLD}Warning:${RESET} ${YELLOW}hard links not supported on '$base_dest', snapshots will be full copies.${RESET}" >&2
                 link_dest=""
@@ -220,11 +225,17 @@ execute_sync() {
         display_dry_run_info excludes dirs "$dest" "$link_dest"
     else
         # latest/ or snapshot dir (inside an existing base destination)
-        mkdir -p "$dest" || return 1
+        if ! mkdir -p "$dest"; then
+            [[ -n "$snapshot_base" ]] && record_snapshot_result "$snapshot_base" 1
+            return 1
+        fi
         [[ $VERBOSE -eq 1 ]] && echo "(verbose) Executing: ${cmd[*]}"
     fi
 
-    run_rsync cmd
+    local rc=0
+    run_rsync cmd || rc=$?
+    [[ -n "$snapshot_base" ]] && record_snapshot_result "$snapshot_base" "$rc"
+    return "$rc"
 }
 
 # main label processing function

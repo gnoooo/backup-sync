@@ -42,7 +42,15 @@ all_labels_process() {
         done
         echo ""
     done
-    
+
+    # finalize the snapshot of each destination (rename + rotation), only
+    # once all its labels are done: a failure never removes a good snapshot
+    local base
+    for base in "${!SNAPSHOT_RESULTS[@]}"; do
+        finalize_snapshot "$base" "$NB_SNAPSHOTS" || true
+    done
+    [[ ${#SNAPSHOT_RESULTS[@]} -gt 0 ]] && echo ""
+
     if [[ ${#failed_labels[@]} -gt 0 ]]; then
         echo -e "${RED}${BOLD}> Full backup finished with ${#failed_labels[@]} error(s):${RESET} ${failed_labels[*]}" >&2
         return 1

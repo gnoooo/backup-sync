@@ -159,7 +159,8 @@ With `NB_SNAPSHOTS` > 1:
     └── 2026-01-20_18-42-10/
 ```
 
-- A full backup creates a new snapshot, then removes the oldest ones to keep `NB_SNAPSHOTS` of them.
+- A full backup is written into `snapshots/<date>.incomplete/`. Only when **every** label of that destination succeeded is it renamed to `snapshots/<date>/`, and only then are the oldest snapshots removed to keep `NB_SNAPSHOTS` of them.
+- A failed or interrupted backup (error, Ctrl-C, shutdown, NAS disconnected) stays `.incomplete`: it is not counted, never used as a base for hard links, and **no old snapshot is removed**. Your good snapshots survive any number of failed backups. The next successful backup removes the leftover `.incomplete` folder.
 - Each snapshot is complete and can be browsed or restored on its own; thanks to hard links, the space used is about one copy plus the changes.
 - If the destination does not support hard links (some SMB/CIFS shares), bsync warns and snapshots become full copies. NFS, ext4, btrfs, ZFS... support them.
 - `latest/` is never removed by the rotation.

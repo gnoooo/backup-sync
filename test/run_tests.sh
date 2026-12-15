@@ -241,6 +241,51 @@ out=$(bsync -l data)
 assert_contains "existing snapshots listed" "$second" "$out"
 cleanup
 
+section "Snapshots: failures never destroy good snapshots"
+# helpers for this section
+complete_snapshots() { find "$T/dest/snapshots" -mindepth 1 -maxdepth 1 -type d ! -name '*.incomplete' -printf '%f\n' | sort | tr '\n' ' '; }
+incomplete_count()   { find "$T/dest/snapshots" -mindepth 1 -maxdepth 1 -type d -name '*.incomplete' | wc -l; }
+new_sandbox
+write_bsync_conf 3
+mkdir -p "$T/src/data"; echo data > "$T/src/data/f"
+for d in 2020-01-01_00-00-00 2020-01-02_00-00-00 2020-01-03_00-00-00; do
+    mkdir -p "$T/dest/snapshots/$d"; echo "$d" > "$T/dest/snapshots/$d/marker"
+done
+good="2020-01-01_00-00-00 2020-01-02_00-00-00 2020-01-03_00-00-00 "
+sync_conf <<EOC
+[good]
+dir = $T/src/data/
+dest = $T/dest
+[bad]
+dir = /nonexistent/bsync/dir/
+dest = $T/dest
+EOC
+out=$(bsync); rc=$?
+assert_eq "partial failure exits 1" "1" "$rc"
+assert_eq "partial failure keeps every good snapshot" "$good" "$(complete_snapshots)"
+assert_eq "partial failure leaves one .incomplete snapshot" "1" "$(incomplete_count)"
+assert_contains "partial failure explained" "incomplete" "$out"
+for i in 1 2; do sleep 1.1; bsync >/dev/null; done
+assert_eq "3 failures in a row keep every good snapshot" "$good" "$(complete_snapshots)"
+assert_eq "only the last .incomplete snapshot is kept" "1" "$(incomplete_count)"
+sync_conf <<EOC
+[good]
+dir = $T/src/data/
+dest = $T/dest
+EOC
+out=$(bsync -n)
+assert_not_contains "link-dest never uses an incomplete snapshot" ".incomplete'" "$(grep -- '--link-dest' <<< "$out")"
+assert_contains "link-dest uses the newest complete snapshot" "--link-dest='$T/dest/snapshots/2020-01-03_00-00-00'" "$out"
+sleep 1.1
+out=$(bsync); rc=$?
+assert_eq "success after failures exits 0" "0" "$rc"
+assert_eq "success removes stale .incomplete snapshots" "0" "$(incomplete_count)"
+assert_eq "rotation done after success only" "3" "$(complete_snapshots | wc -w)"
+assert_no_file "oldest snapshot rotated after success" "$T/dest/snapshots/2020-01-01_00-00-00"
+newest=$(complete_snapshots | awk '{print $NF}')
+assert_file "new snapshot finalized with its data" "$T/dest/snapshots/$newest$T/src/data/f"
+cleanup
+
 # ---------------------------------------------------------------- add sync
 
 section "Add sync (-a)"

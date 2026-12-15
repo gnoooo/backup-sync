@@ -238,8 +238,21 @@ Automatic removal of old snapshots:
 2. Sort by date (most recent first), ignoring `current`
 3. Keep `NB_SNAPSHOTS - 1` previous snapshots (+ the current one = `NB_SNAPSHOTS`)
 4. Never touches `latest/` directory
-5. Runs inside `$(get_snapshot_dest ...)`: every message must go to stderr,
-   otherwise it would end up in the destination path
+5. Called by `finalize_snapshot`, never before the backup succeeded
+
+#### Atomic snapshots (`finalize_snapshot`)
+A full backup never touches complete snapshots while it runs:
+1. `get_snapshot_dest` returns `snapshots/<date>.incomplete/` (no rotation)
+2. `execute_sync` records each label result per base destination
+   (`record_snapshot_result` → `SNAPSHOT_RESULTS[base]` = ok / failed)
+3. After all labels, `all_labels_process` calls `finalize_snapshot` per base:
+   - all ok → rename to `<date>`, remove leftover `*.incomplete`, rotate
+   - any failure → keep only this `<date>.incomplete`, rotate nothing
+4. `list_snapshots` ignores `*.incomplete`, so they are never counted, listed
+   as snapshots or used as `--link-dest`
+
+An interrupted run (Ctrl-C, SIGKILL, shutdown) simply leaves a `.incomplete`
+folder, cleaned by the next successful backup.
 
 #### Incremental snapshots (`--link-dest`)
 For a full backup, `execute_sync` passes the previous snapshot
@@ -390,7 +403,7 @@ RSYNC_OUT=""                         # rsync output handling
 **Snapshot behavior:**
 - `NB_SNAPSHOTS > 1`: Enables rotation system
   - Individual syncs → `dest/latest/`
-  - Full backups → `dest/snapshots/YYYY-MM-DD_HH-MM-SS/` (hard-linked to the previous one)
+  - Full backups → `dest/snapshots/YYYY-MM-DD_HH-MM-SS/` (written as `.incomplete` first, hard-linked to the previous complete one)
 - `NB_SNAPSHOTS ≤ 1`: Direct sync to `dest/` (no subdirectories)
 
 **Recommended rsync options:**

@@ -3,6 +3,11 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- **Failed backups could destroy every good snapshot.** Rotation ran before rsync, so each failed full backup removed the oldest good snapshot and left an empty or partial one counted as valid: three failures in a row left only empty snapshots. Full backups are now written into `<date>.incomplete/`, renamed only when every label succeeded, and rotation happens only after that. Incomplete snapshots are never counted nor used for hard links, and the next successful backup removes them
+
 ## [1.0.0] - 2026-12-15
 
 First stable release.
