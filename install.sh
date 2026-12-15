@@ -56,19 +56,7 @@ else
 fi
 
 if [[ ! -f "$USER_CONF_DIR/FileSync.conf" ]]; then
-    cat > "$USER_CONF_DIR/FileSync.conf" <<'EOF_CONF'
-# Backup Sync Configuration File
-# Format: INI-style with support for duplicate sections
-#
-# Sections can be repeated for multiple configurations with the same label
-# Keys can be repeated within a section to define lists
-#
-# Available keys:
-#   dir = <path>       - Directory to backup (can be repeated, supports ~)
-#   exclude = <path>   - Path to exclude (can be repeated)
-#   dest = <path>      - Destination path (optional, uses DEFAULT_DEST if not specified)
-
-EOF_CONF
+    install -m 644 FileSync.conf.example "$USER_CONF_DIR/FileSync.conf"
     echo "  -> Created $USER_CONF_DIR/FileSync.conf (template)"
 else
     echo "  -> FileSync.conf already exists, skipping"

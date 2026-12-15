@@ -7,46 +7,23 @@ source "$SRC_PATH/print_format.sh"
 
 # Main help message
 print_main_help() {
-    echo -e "${BOLD}${BLUE}Usage:${RESET} bsync ${MAGENTA}[OPTIONS]
-${BOLD}${MAGENTA}Options:${RESET}
-  ${CYAN}-l, --label <label>        ${YELLOW}Specify the label of the sync to perform
-  ${CYAN}-L, --list-labels          ${YELLOW}List all available sync labels
-  ${CYAN}-a, --add-sync             ${YELLOW}Add a new sync configuration
-  ${CYAN}-e, --edit-syncs           ${YELLOW}Edit existing sync configurations
-  ${CYAN}-n, --dry-run              ${YELLOW}Show the commands that would be executed without running them
-  ${CYAN}-v, --verbose              ${YELLOW}Enable verbose output
-  ${CYAN}-h, --help                 ${YELLOW}Display this help message
-"
-}
+    echo -e "${BOLD}${BLUE}Usage:${RESET} bsync ${MAGENTA}[OPTIONS]${RESET}
+       Without option, all labels are synced (full backup, timestamped snapshot).
 
-# Help message for label-specific sync
-print_label_help() {
-    echo -e "${BOLD}${BLUE}Usage:${RESET} bsync ${CYAN}-l <label> ${MAGENTA}[OPTIONS]
 ${BOLD}${MAGENTA}Options:${RESET}
-    ${CYAN}-n, --dry-run              ${YELLOW}Show the commands that would be executed without running them
-    ${CYAN}-v, --verbose              ${YELLOW}Enable verbose output
-${BOLD}Note:${RESET}
-    If no label is provided, all syncs will be performed (be careful, a prompt will ask if you're sure).
-"
-}
+  ${CYAN}-l, --label <label>        ${RESET}Sync only this label (into dest/latest/)
+  ${CYAN}-L, --list-labels          ${RESET}List all available sync labels
+  ${CYAN}-C, --parse-conf           ${RESET}Show the parsed sync configuration
+  ${CYAN}-a, --add-sync             ${RESET}Add a new sync configuration interactively
+  ${CYAN}-e, --edit-syncs           ${RESET}Edit the sync configuration file
+  ${CYAN}-n, --dry-run              ${RESET}Show what would be done without doing it
+  ${CYAN}-v, --verbose              ${RESET}Enable verbose output
+  ${CYAN}-h, --help                 ${RESET}Display this help message
 
-# Help message for adding a new sync
-print_add_sync_help() {
-    echo -e "${BOLD}${BLUE}Usage:${RESET} bsync ${CYAN}-a ${MAGENTA}<label> (optionnal)
-${BOLD}${MAGENTA}Options:${RESET}
-    ${CYAN}-n, --dry-run              ${YELLOW}Show the commands that would be executed
-    ${CYAN}-v, --verbose              ${YELLOW}Enable verbose output
-${BOLD}Note:${RESET}
-    If no label is provided, you will be prompted to enter one during the add sync process.
-"
-}
+${BOLD}${MAGENTA}Files:${RESET}
+  Global settings: ${CONF_DIR:-~/.config/bsync}/bsync.conf
+  Sync definitions: ${SYNC_FILE:-~/.config/bsync/FileSync.conf}
 
-# Help message for editing syncs (no arguments needed)
-print_edit_syncs_help() {
-    echo -e "${BOLD}${BLUE}Usage:${RESET} bsync ${CYAN}-e
-${BOLD}${MAGENTA}Options:${RESET}
-    No additional options.
-${BOLD}Note:${RESET}
-    This will open the configuration file in an editor for modification.
-"
+${BOLD}${MAGENTA}Exit status:${RESET}
+  0 if every sync succeeded, 1 otherwise."
 }
