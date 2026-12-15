@@ -28,7 +28,7 @@ backup-sync/
 │       ├── conf_commands.sh         # -L, -C, -e, -a
 │       └── restore.sh               # -S (destinations state), -r (restore)
 ├── test/run_tests.sh                # Automated tests
-├── .github/workflows/ci.yml, .gitlab-ci.yml
+├── .github/workflows/ci.yml          # CI: ShellCheck + tests
 ├── install.sh, uninstall.sh
 ├── bsync.conf                       # Global settings (sourced as bash)
 ├── FileSync.conf.example            # Sync definitions template
@@ -196,7 +196,7 @@ Plain bash, exit code 0 if every check passed. Each group runs in a temp
 sandbox with its own configuration (`BSYNC_CONF_DIR`), with real rsync runs:
 arguments, parsing, syncs, errors, snapshots (rotation, failures, link-dest,
 dry-run), `-a`, restore, `-S`, install / uninstall into a temporary `PREFIX`,
-output. CI (GitHub Actions, GitLab CI) runs
+output. CI (GitHub Actions) runs
 `shellcheck -S error` and the suite. When fixing a bug, add a check
 reproducing it first.
 

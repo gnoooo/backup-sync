@@ -32,7 +32,7 @@ sudo pacman -S rsync          # Arch Linux
 ## Installation
 
 ```bash
-git clone https://gitlab.com/gnoooo/backup-sync.git
+git clone https://github.com/gnoooo/backup-sync.git
 cd backup-sync
 sudo ./install.sh
 ```
@@ -280,7 +280,7 @@ sudo mount -t cifs //192.168.1.100/backup /mnt/nas -o username=user
 test/run_tests.sh     # automated tests, exit code 0 if everything passed
 ```
 
-The tests run real syncs in temporary folders and never touch your configuration. The CI (GitHub Actions and GitLab CI) runs ShellCheck and the tests. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the internals.
+The tests run real syncs in temporary folders and never touch your configuration. The CI (GitHub Actions) runs ShellCheck and the tests. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the internals.
 
 ## Roadmap
 
