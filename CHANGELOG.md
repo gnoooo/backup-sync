@@ -37,5 +37,6 @@ First stable release.
 - Executable bits on `bin/bsync`, `install.sh` and `uninstall.sh`
 
 ### Removed
+- Conflicting AGPL license file: the project is licensed under GPL-3.0-or-later only
 - Unused `tarball_manager.sh`, unused help functions, `RSYNC_OUT` setting
 - Print-only test scripts (replaced by the automated suite)
