@@ -25,7 +25,8 @@ backup-sync/
 │   └── processing/
 │       ├── label_process.sh         # rsync command, progress, execute_sync, -l, full backup
 │       ├── snapshots_manager.sh     # snapshot listing, finalization, rotation
-│       └── conf_commands.sh         # -L, -C, -e, -a
+│       ├── conf_commands.sh         # -L, -C, -e, -a
+│       └── restore.sh               # -S (destinations state), -r (restore)
 ├── test/run_tests.sh                # Automated tests
 ├── .github/workflows/ci.yml, .gitlab-ci.yml
 ├── install.sh, uninstall.sh
@@ -142,6 +143,25 @@ dest/
 - `print_snapshots` lists the snapshots of a destination once per run; with
   `-v` a single `du` call shows the space each one really adds.
 
+## Restore and status (`src/processing/restore.sh`)
+
+- `snapshots_status` (`-S`): groups the labels by destination, then shows for
+  each one whether it exists, the newest complete snapshot and the snapshot list.
+- `restore_process` (`-r`): for each indexed label of the restored label,
+  `restore_one` picks the source folder (`restore_root`: `--from` snapshot,
+  `latest`, or by default the newest complete snapshot, else `latest/`; the
+  destination itself when snapshots are disabled), then builds sources as
+  `<root>/./<absolute path>` so that `rsync --relative` recreates the original
+  paths under the target (`/` by default, or `--to`).
+- A dry rsync (`-n -i`) counts the files to create and replace; the summary is
+  shown, then confirmation is asked (refused without a terminal unless
+  `--yes`).
+- The real rsync never deletes (`--delete` is never passed, whatever
+  `RSYNC_OPT` says: it is not used here), renames replaced files with
+  `--backup --suffix=.bsync-<date>`, compares contents (`--checksum`) and uses
+  `--no-implied-dirs` so that existing parent folders (`/home`, ...) are not
+  touched. The restore takes the lock, like syncs.
+
 ## Configuration commands (`src/processing/conf_commands.sh`)
 
 - `list_labels` (`-L`), `parse_conf_process` (`-C`, uses `print_config`)
@@ -159,8 +179,9 @@ or stdout is not a terminal. Use `printf '%s'` for user data. Helpers:
 
 ## Installation
 
-`install.sh` (run with sudo) installs the binary to `/usr/local/bin`, replaces
-`/usr/local/share/backup-sync/src`, copies the docs, and creates
+`install.sh` installs into `PREFIX` (`/usr/local` by default, with sudo; or
+`PREFIX=~/.local` without): the binary to `$PREFIX/bin`, replaces
+`$PREFIX/share/backup-sync/src`, copies the docs, and creates
 `~/.config/bsync/{bsync.conf,FileSync.conf}` for the user who ran sudo, if
 they do not exist. `uninstall.sh` removes all that, asking before removing the
 configuration.
@@ -174,7 +195,8 @@ test/run_tests.sh
 Plain bash, exit code 0 if every check passed. Each group runs in a temp
 sandbox with its own configuration (`BSYNC_CONF_DIR`), with real rsync runs:
 arguments, parsing, syncs, errors, snapshots (rotation, failures, link-dest,
-dry-run), `-a`, output. CI (GitHub Actions, GitLab CI) runs
+dry-run), `-a`, restore, `-S`, install / uninstall into a temporary `PREFIX`,
+output. CI (GitHub Actions, GitLab CI) runs
 `shellcheck -S error` and the suite. When fixing a bug, add a check
 reproducing it first.
 

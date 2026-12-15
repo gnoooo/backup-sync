@@ -11,35 +11,54 @@ EDIT_SYNCS=0    # -e, --edit-syncs
 DRY_RUN=0       # -n, --dry-run
 VERBOSE=0       # -v, --verbose
 HELP=0          # -h, --help
+VERSION=0       # -V, --version
+SNAPSHOTS=0     # -S, --snapshots       state of the destinations
+RESTORE_LABEL=""  # -r, --restore <label>
+RESTORE_FROM=""   # -f, --from <snapshot|latest>
+RESTORE_TO=""     # -t, --to <dir>
+RESTORE_PATH=""   # -p, --path <path>
+ASSUME_YES=0      # -y, --yes            no confirmation
 ALL_LABELS=0    # set by check_args when no action is given (full backup)
 
-# translate long options to short ones for getopts, and reorder a grouped
-# "-lnv coding" into "-l coding -nv" (getopts would read "nv" as the label)
+# translate long options to short ones for getopts, and reorder grouped
+# flags before a value ("-lnv coding" -> "-l coding -nv": getopts would read
+# "nv" as the label)
 pre_parse() {
     local -n out=$1
     shift
+    local -A with_value=([--label]=-l [--restore]=-r [--from]=-f [--to]=-t [--path]=-p)
+    local -A flags=([--list-labels]=-L [--parse-conf]=-C [--add-sync]=-a [--edit-syncs]=-e
+                    [--snapshots]=-S [--dry-run]=-n [--verbose]=-v [--yes]=-y
+                    [--help]=-h [--version]=-V)
     while [[ $# -gt 0 ]]; do
-        case $1 in
-            --label=*)     out+=(-l "${1#*=}") ;;
-            --label)       [[ $# -gt 1 ]] || { error "--label requires an argument"; return 1; }
-                           out+=(-l "$2"); shift ;;
-            --list-labels) out+=(-L) ;;
-            --parse-conf)  out+=(-C) ;;
-            --add-sync)    out+=(-a) ;;
-            --edit-syncs)  out+=(-e) ;;
-            --dry-run)     out+=(-n) ;;
-            --verbose)     out+=(-v) ;;
-            --help)        out+=(-h) ;;
-            --?*)          error "Unknown option: $1"; return 1 ;;
-            *)
-                if [[ $1 =~ ^-l[LCaevnh]+$ && $# -gt 1 ]]; then
-                    out+=(-l "$2" "-${1:2}"); shift
-                else
-                    out+=("$1")
-                fi ;;
-        esac
+        if [[ -n "${flags[$1]:-}" ]]; then
+            out+=("${flags[$1]}")
+        elif [[ "$1" == --*=* && -n "${with_value[${1%%=*}]:-}" ]]; then
+            out+=("${with_value[${1%%=*}]}" "${1#*=}")
+        elif [[ -n "${with_value[$1]:-}" ]]; then
+            [[ $# -gt 1 ]] || { error "$1 requires an argument"; return 1; }
+            out+=("${with_value[$1]}" "$2")
+            shift
+        elif [[ "$1" == --?* ]]; then
+            error "Unknown option: $1"
+            return 1
+        elif [[ "$1" =~ ^-([lr])([LCaeSnvyhV]+)$ && $# -gt 1 ]]; then
+            out+=("-${BASH_REMATCH[1]}" "$2" "-${BASH_REMATCH[2]}")
+            shift
+        else
+            out+=("$1")
+        fi
         shift
     done
+}
+
+# set a string option once, never empty
+# Usage: set_value VAR --option "$OPTARG"
+set_value() {
+    local -n _var=$1
+    [[ -z "$_var" ]] || { error "$2 can only be given once"; return 1; }
+    [[ -n "$3" ]] || { error "$2 must not be empty"; return 1; }
+    _var=$3
 }
 
 parse_args() {
@@ -48,12 +67,16 @@ parse_args() {
     set -- "${args[@]}"
 
     local opt OPTIND=1
-    while getopts ":l:LCaevnh" opt; do
+    while getopts ":l:r:f:t:p:LCaeSnvyhV" opt; do
         case $opt in
-            l)
-                [[ -z "$LABEL" ]] || { error "Only one --label can be given"; return 1; }
-                [[ -n "$OPTARG" ]] || { error "The label must not be empty"; return 1; }
-                LABEL=$OPTARG ;;
+            l) set_value LABEL --label "$OPTARG" || return 1 ;;
+            r) set_value RESTORE_LABEL --restore "$OPTARG" || return 1 ;;
+            f) set_value RESTORE_FROM --from "$OPTARG" || return 1 ;;
+            t) set_value RESTORE_TO --to "$OPTARG" || return 1 ;;
+            p) set_value RESTORE_PATH --path "$OPTARG" || return 1 ;;
+            S) SNAPSHOTS=1 ;;
+            y) ASSUME_YES=1 ;;
+            V) VERSION=1 ;;
             L) LIST_LABELS=1 ;;
             C) PARSE_CONF=1 ;;
             a) ADD_SYNC=1 ;;
@@ -76,10 +99,12 @@ parse_args() {
 # one action at most (-L -a, list then add, is the only allowed pair);
 # no action at all means a full backup
 check_args() {
-    (( HELP )) && return 0
+    (( HELP || VERSION )) && return 0
 
     local -a actions=()
     [[ -n "$LABEL" ]] && actions+=(--label)
+    [[ -n "$RESTORE_LABEL" ]] && actions+=(--restore)
+    (( SNAPSHOTS ))   && actions+=(--snapshots)
     (( LIST_LABELS )) && actions+=(--list-labels)
     (( PARSE_CONF ))  && actions+=(--parse-conf)
     (( ADD_SYNC ))    && actions+=(--add-sync)
@@ -89,8 +114,12 @@ check_args() {
         error "${actions[0]} cannot be used with ${actions[1]}"
         return 1
     fi
-    if [[ "$LABEL" == -* ]]; then
-        error "Label must not start with a dash ($LABEL)"
+    if [[ "$LABEL" == -* || "$RESTORE_LABEL" == -* ]]; then
+        error "Label must not start with a dash ($LABEL$RESTORE_LABEL)"
+        return 1
+    fi
+    if [[ -z "$RESTORE_LABEL" ]] && { [[ -n "$RESTORE_FROM$RESTORE_TO$RESTORE_PATH" ]] || (( ASSUME_YES )); }; then
+        error "--from, --to, --path and --yes can only be used with --restore"
         return 1
     fi
 

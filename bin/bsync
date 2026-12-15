@@ -2,6 +2,8 @@
 
 # bsync entry point
 
+BSYNC_VERSION="1.2.0"
+
 # Development mode when run from the project folder (bin/../install.sh
 # exists): sources and configuration are taken from the project.
 # Installed mode otherwise: sources in <prefix>/share/backup-sync/src
@@ -19,7 +21,7 @@ CONF_DIR="${BSYNC_CONF_DIR:-$CONF_DIR}"   # profiles, tests
 SYNC_FILE="${SYNC_FILE:-$CONF_DIR/FileSync.conf}"
 
 for module in print_format print_help args_parsing conf_parsing \
-              processing/snapshots_manager processing/label_process processing/conf_commands; do
+              processing/snapshots_manager processing/label_process processing/conf_commands processing/restore; do
     source "$SRC_PATH/$module.sh" || { echo "bsync: cannot load $SRC_PATH/$module.sh" >&2; exit 1; }
 done
 
@@ -58,6 +60,10 @@ if (( HELP )); then
     print_main_help
     exit 0
 fi
+if (( VERSION )); then
+    echo "bsync $BSYNC_VERSION"
+    exit 0
+fi
 
 rc=0
 if (( LIST_LABELS )); then
@@ -67,6 +73,10 @@ elif (( ALL_LABELS )); then
     { acquire_lock && all_labels_process; } || rc=1
 elif [[ -n "$LABEL" ]]; then
     { acquire_lock && label_process; } || rc=1
+elif [[ -n "$RESTORE_LABEL" ]]; then
+    { acquire_lock && restore_process; } || rc=1
+elif (( SNAPSHOTS )); then
+    snapshots_status || rc=1
 elif (( ADD_SYNC )); then
     add_sync || rc=1
 elif (( EDIT_SYNCS )); then

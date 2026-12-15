@@ -9,19 +9,26 @@ cd "$(dirname "${BASH_SOURCE[0]}")"
 
 echo "Installing backup-sync..."
 
-# Installation paths
-INSTALL_BIN="/usr/local/bin"
-INSTALL_SHARE="/usr/local/share/backup-sync"
-INSTALL_DOC="/usr/local/share/doc/backup-sync"
-# When run through sudo, target the invoking user's home, not /root
-TARGET_USER="${SUDO_USER:-$USER}"
-TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
-TARGET_HOME="${TARGET_HOME:-$HOME}"
+# Installation paths: PREFIX=/usr/local by default (needs sudo),
+# PREFIX=~/.local for a user install without sudo
+PREFIX="${PREFIX:-/usr/local}"
+INSTALL_BIN="$PREFIX/bin"
+INSTALL_SHARE="$PREFIX/share/backup-sync"
+INSTALL_DOC="$PREFIX/share/doc/backup-sync"
+# Through sudo, the configuration belongs to the user who ran sudo, not root
+if [[ -n "${SUDO_USER:-}" ]]; then
+    TARGET_USER="$SUDO_USER"
+    TARGET_HOME="$(getent passwd "$SUDO_USER" | cut -d: -f6)"
+else
+    TARGET_USER="$(id -un)"
+    TARGET_HOME="$HOME"
+fi
 USER_CONF_DIR="$TARGET_HOME/.config/bsync"
 
-# Check if running with appropriate privileges for system install
+# Check that the prefix can be written
+mkdir -p "$INSTALL_BIN" 2>/dev/null || true
 if [[ ! -w "$INSTALL_BIN" ]]; then
-    echo "Error: Cannot write to $INSTALL_BIN. Please run with sudo." >&2
+    echo "Error: Cannot write to $INSTALL_BIN. Run with sudo, or choose another prefix: PREFIX=~/.local ./install.sh" >&2
     exit 1
 fi
 
@@ -75,5 +82,8 @@ echo "Configuration files:"
 echo "  - $USER_CONF_DIR/bsync.conf"
 echo "  - $USER_CONF_DIR/FileSync.conf"
 echo ""
-echo "You can now run: bsync --help"
+case ":$PATH:" in
+    *":$INSTALL_BIN:"*) echo "You can now run: bsync --help" ;;
+    *) echo "Add $INSTALL_BIN to your PATH, then run: bsync --help" ;;
+esac
 

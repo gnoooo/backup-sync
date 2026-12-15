@@ -9,6 +9,8 @@ A small bash tool that backs up folders to a NAS (or any mounted disk) with `rsy
 - Incremental transfers with `rsync`
 - **Snapshots** for full backups: keeps the N most recent ones, unchanged files are **hard-linked** between snapshots so each one only costs the size of what changed
 - Quick per-label sync into a `latest/` folder
+- **Restore** a label, a single file or folder, from any snapshot, in place or into another folder, without ever deleting anything
+- Overview of the destinations and their snapshots (`-S`)
 - **Safe by default**: refuses to sync if the destination does not exist (unmounted NAS), reports rsync errors, exits with a non-zero code on failure
 - Dry-run and verbose modes
 - Duplicate labels (several configurations under the same name)
@@ -42,6 +44,13 @@ This installs:
 - the configuration templates to `~/.config/bsync/` (in the home of the user who ran `sudo`, never overwritten)
 
 Uninstall with `sudo ./uninstall.sh` (it asks before removing your configuration).
+
+Without sudo, install for your user only, then make sure `~/.local/bin` is in your `PATH`:
+
+```bash
+PREFIX=~/.local ./install.sh
+PREFIX=~/.local ./uninstall.sh
+```
 
 ### Development mode
 
@@ -120,6 +129,8 @@ bsync                 # full backup: every label, into a new snapshot
 bsync -l coding       # only one label, into latest/
 bsync -n              # dry-run: show what would be done
 bsync -l coding -nv   # options can be grouped
+bsync -S              # destinations, snapshots, last full backup
+bsync -r coding       # restore a label (asks first)
 bsync -L              # list labels
 bsync -C              # show the parsed configuration
 bsync -a              # add a configuration interactively
@@ -130,6 +141,8 @@ bsync -h              # help
 | Option | Short | Description |
 |--------|-------|-------------|
 | `--label <label>` | `-l` | Sync only this label |
+| `--restore <label>` | `-r` | Restore a label (see [Restoring](#restoring)) |
+| `--snapshots` | `-S` | Show each destination: available or not, last complete full backup, snapshots |
 | `--list-labels` | `-L` | List the labels |
 | `--parse-conf` | `-C` | Show the parsed configuration (effective destinations included) |
 | `--add-sync` | `-a` | Add a configuration interactively |
@@ -137,8 +150,9 @@ bsync -h              # help
 | `--dry-run` | `-n` | Simulate (rsync `-n`), nothing is copied or deleted |
 | `--verbose` | `-v` | Detailed output (rsync file list included) |
 | `--help` | `-h` | Help |
+| `--version` | `-V` | Version |
 
-**Exit status:** `0` if every sync succeeded, `1` otherwise. The last line says which labels failed.
+**Exit status:** `0` if everything succeeded, `1` otherwise. The last line says which labels failed.
 
 Invalid input is refused with a message instead of being ignored: unknown options, extra arguments (`bsync coding`), two `--label`, an empty label, a non-numeric `NB_SNAPSHOTS`. `--label=coding` is accepted too.
 
@@ -172,6 +186,33 @@ With `NB_SNAPSHOTS` > 1:
 - `latest/` is never removed by the rotation.
 
 With `NB_SNAPSHOTS` = 0 or 1, everything is synced directly into the destination folder.
+
+## Restoring
+
+```bash
+bsync -S                                    # which snapshots exist?
+bsync -r coding -n                          # what would be restored (nothing is written)
+bsync -r coding                             # restore from the newest snapshot, in place
+bsync -r coding --from 2026-01-21_09-15-32  # from an older snapshot
+bsync -r coding --from latest               # from latest/ (bsync -l)
+bsync -r coding --to ~/restored             # into another folder (paths are recreated under it)
+bsync -r coding --path ~/Documents/coding/project/notes.md   # a single file or folder
+```
+
+| Option | Short | Description |
+|--------|-------|-------------|
+| `--from <snapshot\|latest>` | `-f` | Source. Default: the newest complete snapshot, or `latest/` if there is none |
+| `--to <dir>` | `-t` | Restore into this existing folder instead of the original locations |
+| `--path <path>` | `-p` | Restore only this file or folder (absolute or `~` path, as it was backed up) |
+| `--yes` | `-y` | Do not ask for confirmation (required when not run in a terminal) |
+
+A restore **never loses data**:
+- it shows how many files will be created and replaced, then asks for confirmation (`-v` or `-n` list them);
+- a file that would be replaced is first renamed `<name>.bsync-<date>`, so the current version is kept next to the restored one;
+- nothing is ever deleted: files created since the backup stay where they are;
+- files are compared by content, and incomplete snapshots cannot be used.
+
+You can also simply browse the destination and copy files by hand: snapshots are ordinary folders.
 
 ## Safety
 
@@ -243,7 +284,6 @@ The tests run real syncs in temporary folders and never touch your configuration
 
 ## Roadmap
 
-- `--pull` option to restore data from the NAS
 - Remote destinations over SSH (`user@host:/path`)
 - Log file
 

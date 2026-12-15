@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `bsync -r <label>` restores a label from the newest snapshot, `--from <snapshot|latest>`, into the original locations or `--to <dir>`, optionally only `--path <path>`. Shows a summary and asks for confirmation (`--yes` to skip); replaced files are kept as `<name>.bsync-<date>`; nothing is ever deleted
+- `bsync -S` shows each destination: available or not, last complete full backup, snapshots
+- `bsync -V` / `--version`
+- `PREFIX=~/.local ./install.sh` installs without sudo
+- Tests for restore, `-S` and install / uninstall (154 checks)
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

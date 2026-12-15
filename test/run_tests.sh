@@ -97,8 +97,8 @@ for combo in "-l x -L" "-l x -a" "-l x -e" "-l x -C" "-L -e" "-a -e" "-e -C"; do
 done
 assert_eq "label starting with a dash" "conflict" "$(args_state -l -n)"
 args_state -z >/dev/null; assert_eq "unknown option exits 1" "1" "$?"
-args_state --version >/dev/null; assert_eq "unknown long option exits 1" "1" "$?"
-assert_contains "unknown long option named" "Unknown option: --version" "$("$BSYNC" --version 2>&1)"
+args_state --frobnicate >/dev/null; assert_eq "unknown long option exits 1" "1" "$?"
+assert_contains "unknown long option named" "Unknown option: --frobnicate" "$("$BSYNC" --frobnicate 2>&1)"
 args_state coding >/dev/null; assert_eq "unexpected argument exits 1" "1" "$?"
 args_state -a coding >/dev/null; assert_eq "-a with an argument exits 1" "1" "$?"
 args_state -l a -l b >/dev/null; assert_eq "two --label exit 1" "1" "$?"
@@ -322,6 +322,122 @@ cleanup
 
 # ---------------------------------------------------------------- output
 
+section "Restore (-r)"
+new_sandbox
+write_bsync_conf 3
+mkdir -p "$T/src/a/sub/deep" "$T/restored" "$T/restored2"
+echo v1 > "$T/src/a/f1"; echo v1 > "$T/src/a/f2"; echo deep > "$T/src/a/sub/deep/d"
+sync_conf <<EOC
+[data]
+dir = $T/src/a/
+dest = $T/dest
+[elsewhere]
+dir = $T/src/a/
+dest = $T/missing
+EOC
+out=$(bsync -r data); rc=$?
+assert_eq "restore with no backup exits 1" "1" "$rc"
+bsync -l data >/dev/null; mkdir -p "$T/dest/snapshots"
+first=""
+bsync >/dev/null
+first=$(find "$T/dest/snapshots" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | tail -1)
+echo changed > "$T/src/a/f1"; rm "$T/src/a/f2"; echo local > "$T/src/a/f3"
+out=$(bsync -r data -n); rc=$?
+assert_eq "restore dry-run exits 0" "0" "$rc"
+assert_contains "restore dry-run counts" "1 new file(s), 1 file(s) replaced" "$out"
+assert_no_file "restore dry-run changes nothing" "$T/src/a/f2"
+out=$(bsync -r data </dev/null); rc=$?
+assert_eq "restore without terminal nor --yes exits 1" "1" "$rc"
+assert_contains "restore asks for --yes" "add --yes" "$out"
+assert_no_file "refused restore changes nothing" "$T/src/a/f2"
+out=$(bsync -r data --yes); rc=$?
+assert_eq "restore exits 0" "0" "$rc"
+assert_eq "deleted file restored" "v1" "$(cat "$T/src/a/f2")"
+assert_eq "modified file restored" "v1" "$(cat "$T/src/a/f1")"
+assert_eq "replaced version kept aside" "changed" "$(cat "$T/src/a/"f1.bsync-* 2>/dev/null)"
+assert_file "files absent from the backup are not deleted" "$T/src/a/f3"
+out=$(bsync -r data --yes)
+assert_contains "second restore has nothing to do" "Nothing to do" "$out"
+out=$(bsync -r data -y --to "$T/restored"); rc=$?
+assert_eq "restore --to exits 0" "0" "$rc"
+assert_file "restore --to keeps the absolute path" "$T/restored$T/src/a/f1"
+out=$(bsync -r data -y --to "$T/restored2" --path "$T/src/a/sub/deep"); rc=$?
+assert_eq "restore --path exits 0" "0" "$rc"
+assert_file "restore --path restores that path" "$T/restored2$T/src/a/sub/deep/d"
+assert_no_file "restore --path restores only that path" "$T/restored2$T/src/a/f1"
+out=$(bsync -r data -y --path /not/backed/up); rc=$?
+assert_eq "restore of a path not in the backup exits 1" "1" "$rc"
+assert_contains "restore of a missing path explained" "Nothing found to restore" "$out"
+sleep 1.1; echo v2 > "$T/src/a/f1"; bsync >/dev/null   # new second: new snapshot name and mtime
+echo v3 > "$T/src/a/f1"
+bsync -r data -y >/dev/null
+assert_eq "restore uses the newest snapshot by default" "v2" "$(cat "$T/src/a/f1")"
+bsync -r data -y --from "$first" >/dev/null
+assert_eq "restore --from an older snapshot" "v1" "$(cat "$T/src/a/f1")"
+echo v4 > "$T/src/a/f1"; bsync -l data >/dev/null; echo v5 > "$T/src/a/f1"
+bsync -r data -y --from latest >/dev/null
+assert_eq "restore --from latest" "v4" "$(cat "$T/src/a/f1")"
+out=$(bsync -r data -y --from 2020-01-01_00-00-00); rc=$?
+assert_eq "restore from an unknown snapshot exits 1" "1" "$rc"
+mkdir -p "$T/dest/snapshots/2021-01-01_00-00-00.incomplete"
+out=$(bsync -r data -y --from 2021-01-01_00-00-00.incomplete); rc=$?
+assert_eq "restore from an incomplete snapshot exits 1" "1" "$rc"
+out=$(bsync -r data -y --to "$T/nowhere"); rc=$?
+assert_eq "restore into a missing folder exits 1" "1" "$rc"
+out=$(bsync -r nope -y); rc=$?
+assert_eq "restore of an unknown label exits 1" "1" "$rc"
+out=$(bsync -r elsewhere -y); rc=$?
+assert_eq "restore from an unavailable destination exits 1" "1" "$rc"
+out=$(bsync --from latest); rc=$?
+assert_eq "--from without --restore exits 1" "1" "$rc"
+out=$(bsync -S); rc=$?
+assert_eq "-S exits 0" "0" "$rc"
+assert_contains "-S shows the last full backup" "Last complete full backup: 20" "$out"
+assert_contains "-S shows unavailable destinations" "$T/missing  (labels: elsewhere)"$'\n'"  not available" "$out"
+cleanup
+
+section "Restore without snapshots"
+new_sandbox
+mkdir -p "$T/src/b"; echo one > "$T/src/b/x"
+sync_conf <<EOC
+[b]
+dir = $T/src/b/
+dest = $T/dest
+EOC
+bsync -l b >/dev/null; rm "$T/src/b/x"
+out=$(bsync -r b -y); rc=$?
+assert_eq "restore with NB_SNAPSHOTS=0 exits 0" "0" "$rc"
+assert_eq "restore with NB_SNAPSHOTS=0 restores" "one" "$(cat "$T/src/b/x")"
+out=$(bsync -r b -y --from latest); rc=$?
+assert_eq "--from refused without snapshots" "1" "$rc"
+cleanup
+
+section "Install / uninstall (PREFIX)"
+new_sandbox
+mkdir -p "$T/home"
+out=$(PREFIX="$T/prefix" HOME="$T/home" "$PROJECT_ROOT/install.sh" 2>&1); rc=$?
+assert_eq "install exits 0" "0" "$rc"
+assert_file "binary installed" "$T/prefix/bin/bsync"
+assert_file "sources installed" "$T/prefix/share/backup-sync/src/processing/restore.sh"
+assert_file "README installed" "$T/prefix/share/doc/backup-sync/README.md"
+assert_file "user bsync.conf created" "$T/home/.config/bsync/bsync.conf"
+assert_contains "installed binary runs" "bsync " "$(HOME="$T/home" "$T/prefix/bin/bsync" -V 2>&1)"
+assert_contains "installed binary uses ~/.config/bsync" "none (add one with bsync -a)" "$(HOME="$T/home" "$T/prefix/bin/bsync" -L 2>&1)"
+echo "# mine" >> "$T/home/.config/bsync/FileSync.conf"
+touch "$T/prefix/share/backup-sync/src/stale.sh"
+PREFIX="$T/prefix" HOME="$T/home" "$PROJECT_ROOT/install.sh" >/dev/null 2>&1
+assert_contains "reinstall keeps the user configuration" "# mine" "$(cat "$T/home/.config/bsync/FileSync.conf")"
+assert_no_file "reinstall removes stale sources" "$T/prefix/share/backup-sync/src/stale.sh"
+out=$(echo n | PREFIX="$T/prefix" HOME="$T/home" "$PROJECT_ROOT/uninstall.sh" 2>&1); rc=$?
+assert_eq "uninstall exits 0" "0" "$rc"
+assert_no_file "binary removed" "$T/prefix/bin/bsync"
+assert_no_file "sources removed" "$T/prefix/share/backup-sync"
+assert_file "configuration kept when answering n" "$T/home/.config/bsync/FileSync.conf"
+PREFIX="$T/prefix" HOME="$T/home" "$PROJECT_ROOT/install.sh" >/dev/null 2>&1
+echo y | PREFIX="$T/prefix" HOME="$T/home" "$PROJECT_ROOT/uninstall.sh" >/dev/null 2>&1
+assert_no_file "configuration removed when answering y" "$T/home/.config/bsync"
+cleanup
+
 section "Global configuration"
 new_sandbox
 echo 'NB_SNAPSHOTS=five' >> "$T/conf/bsync.conf"
@@ -342,6 +458,8 @@ section "Output"
 new_sandbox
 out=$(bsync -h)
 assert_contains "help lists -C" "--parse-conf" "$out"
+assert_contains "help lists --restore" "--restore <label>" "$out"
+assert_contains "--version" "bsync 1." "$(bsync --version)"
 assert_not_contains "no ANSI codes when piped" $'\e[' "$out"
 cleanup
 
