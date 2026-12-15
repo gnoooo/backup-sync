@@ -5,7 +5,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/) and the proje
 
 ## [Unreleased]
 
+### Added
+- Lock: only one sync runs at a time
+- Clear errors for unknown long options, unexpected arguments, repeated or empty `--label`, non-numeric `NB_SNAPSHOTS` / `SNAPSHOT_HARDLINKS`; `--label=<label>` syntax
+- `bsync -e` and `bsync -a` check the configuration after editing; invalid lines are reported with their line number
+- `-v` shows the real disk usage of each snapshot (shared files counted once)
+
+### Changed
+- Configuration parsing without subprocesses (it used 3 per line)
+- Snapshots are listed once per destination and without `du` (it ran on every snapshot for every label, very slow on a NAS); sizes with `-v` only
+- Dry-run shows the exact rsync command
+- Installed mode finds its sources relative to the binary (any prefix, symlinks)
+- Code reorganized: 1375 → 822 lines, 13 → 8 files
+
 ### Fixed
+- User data was passed to `echo -e`: backslashes in paths were interpreted, a value `-n` was lost
+- Ctrl-C left the cursor hidden and temporary files behind
+- `-a <label>`, `bsync <label>`, `-l a -l b` silently ignored arguments
+- Adding a sync to a file without final newline merged it with the last line
+- Reinstalling over an older version left stale source files
 - **Failed backups could destroy every good snapshot.** Rotation ran before rsync, so each failed full backup removed the oldest good snapshot and left an empty or partial one counted as valid: three failures in a row left only empty snapshots. Full backups are now written into `<date>.incomplete/`, renamed only when every label succeeded, and rotation happens only after that. Incomplete snapshots are never counted nor used for hard links, and the next successful backup removes them
 
 ## [1.0.0] - 2026-12-15

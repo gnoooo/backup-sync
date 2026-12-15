@@ -1,251 +1,160 @@
 #!/bin/bash
 
-# Script to manage .conf parsing for backup configurations
-# Uses global variables for simplicity
-# Format: INI-style with support for duplicate sections and multiple values
+# FileSync.conf parsing (INI-like: sections can be repeated, keys too)
+#
+# Each section gets an "indexed label" <label>:<n>, n being the occurrence
+# of that label (coding:0, coding:1, photos:0). Results:
+#   LABELS                   indexed labels, in file order
+#   CONFIG[<il>.label]       label name
+#   CONFIG[<il>.dirs]        newline-separated paths
+#   CONFIG[<il>.excludes]    newline-separated patterns
+#   CONFIG[<il>.dest]        destination (may be empty: see get_dest)
+#
+# Values are read literally: only a leading ~ is expanded (no eval).
 
-# Global variables
 declare -g -A CONFIG=()
-declare -g -a LABELS=()  # Contains indexed labels like "coding:0", "coding:1", "photos:0"
+declare -g -a LABELS=()
+
+# trim leading/trailing whitespace of a variable, in place (no subshell)
+# Usage: trim_var varname
+trim_var() {
+    local -n _trim=$1
+    _trim="${_trim#"${_trim%%[![:space:]]*}"}"
+    _trim="${_trim%"${_trim##*[![:space:]]}"}"
+}
 
 # Expand a leading "~" or "~/" to $HOME, leave everything else untouched
 # Usage: path=$(expand_tilde "~/Documents")
 expand_tilde() {
-    local value="$1"
-    if [[ "$value" == "~" ]]; then
-        value="$HOME"
-    elif [[ "$value" == "~/"* ]]; then
-        value="$HOME/${value:2}"
-    fi
+    local value=$1
+    [[ "$value" == "~" || "$value" == "~/"* ]] && value="$HOME${value:1}"
     printf '%s\n' "$value"
 }
 
-# Parse the entire .conf file
-# Usage: parse_conf "FileSync.conf"
-# Results stored in global CONFIG array and LABELS array
-# LABELS contains indexed labels like "coding:0", "coding:1" for duplicate labels
+# Usage: parse_conf "FileSync.conf" ; returns 1 if the file does not exist
 parse_conf() {
-    local conf_file="$1"
-    
-    if [[ ! -f "$conf_file" ]]; then
-        echo -e "${RED}${BOLD}Error:${RESET} ${RED}File $conf_file not found${RESET}" >&2
-        return 1
-    fi
-    
-    # Reset global arrays
+    local conf_file=$1
+    [[ -f "$conf_file" ]] || { error "File $conf_file not found"; return 1; }
+
     CONFIG=()
     LABELS=()
-    local -A label_count=()
-    
-    local current_section=""
-    local current_index=-1
-    local indexed_label=""
-    
-    # Read file line by line
+    local -A count=()
+    local line key value label="" il="" n=0
+
     while IFS= read -r line || [[ -n "$line" ]]; do
-        # Remove leading/trailing whitespace
-        line=$(echo "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
-        
-        # Skip empty lines and comments
-        if [[ -z "$line" || "$line" =~ ^# ]]; then
+        n=$((n + 1))
+        trim_var line
+        [[ -z "$line" || "$line" == "#"* ]] && continue
+
+        # section header: [label]
+        if [[ "$line" =~ ^\[(.+)\]$ ]]; then
+            label=${BASH_REMATCH[1]}
+            trim_var label
+            local occurrence=${count[$label]:-0}
+            count[$label]=$((occurrence + 1))
+            il="$label:$occurrence"
+            LABELS+=("$il")
+            CONFIG[$il.label]=$label
+            CONFIG[$il.dirs]=""
+            CONFIG[$il.excludes]=""
+            CONFIG[$il.dest]=""
             continue
         fi
-        
-        # Check for section header [label]
-        if [[ "$line" =~ ^\[([^]]+)\]$ ]]; then
-            current_section="${BASH_REMATCH[1]}"
-            
-            # Track label count for duplicates
-            if [[ -z "${label_count[$current_section]}" ]]; then
-                label_count[$current_section]=0
-            else
-                label_count[$current_section]=$((${label_count[$current_section]} + 1))
-            fi
-            
-            current_index=${label_count[$current_section]}
-            indexed_label="$current_section:$current_index"
-            
-            # Add indexed label to LABELS array
-            LABELS+=("$indexed_label")
-            
-            # Store label name and index
-            CONFIG["$indexed_label.label"]="$current_section"
-            CONFIG["$indexed_label.index"]="$current_index"
-            
-            # Initialize arrays as empty
-            CONFIG["$indexed_label.dirs"]=""
-            CONFIG["$indexed_label.excludes"]=""
-            CONFIG["$indexed_label.dest"]=""
-            
+
+        # key = value
+        if [[ "$line" != *=* ]]; then
+            warning "$conf_file:$n: invalid line ignored: $line"
             continue
         fi
-        
-        # Check for key = value
-        if [[ "$line" =~ ^([^=]+)=(.*)$ ]]; then
-            local key="${BASH_REMATCH[1]}"
-            local value="${BASH_REMATCH[2]}"
-            
-            # Remove whitespace around key and value
-            key=$(echo "$key" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
-            value=$(echo "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
-            
-            # Expand a leading tilde only (no eval: globs and $(...) stay literal)
-            value=$(expand_tilde "$value")
-            
-            if [[ -z "$current_section" ]]; then
-                echo "Warning: Key '$key' found outside of section, ignoring" >&2
-                continue
-            fi
-            
-            # Handle different keys
-            case "$key" in
-                dir)
-                    # Append to dirs (newline-separated)
-                    if [[ -z "${CONFIG[$indexed_label.dirs]}" ]]; then
-                        CONFIG["$indexed_label.dirs"]="$value"
-                    else
-                        CONFIG["$indexed_label.dirs"]="${CONFIG[$indexed_label.dirs]}"$'\n'"$value"
-                    fi
-                    ;;
-                exclude)
-                    # Append to excludes (newline-separated)
-                    if [[ -z "${CONFIG[$indexed_label.excludes]}" ]]; then
-                        CONFIG["$indexed_label.excludes"]="$value"
-                    else
-                        CONFIG["$indexed_label.excludes"]="${CONFIG[$indexed_label.excludes]}"$'\n'"$value"
-                    fi
-                    ;;
-                dest)
-                    # Only one dest per section
-                    CONFIG["$indexed_label.dest"]="$value"
-                    ;;
-                *)
-                    echo "Warning: Unknown key '$key' in section [$current_section], ignoring" >&2
-                    ;;
-            esac
+        key=${line%%=*}
+        value=${line#*=}
+        trim_var key
+        trim_var value
+        if [[ -z "$il" ]]; then
+            warning "$conf_file:$n: '$key' outside of any [section], ignored"
+            continue
         fi
+        if [[ -z "$value" ]]; then
+            warning "$conf_file:$n: empty value for '$key', ignored"
+            continue
+        fi
+        [[ "$value" == "~" || "$value" == "~/"* ]] && value="$HOME${value:1}"
+
+        case $key in
+            dir|exclude)
+                local list_key="$il.${key}s"   # dirs / excludes
+                CONFIG[$list_key]+="${CONFIG[$list_key]:+$'\n'}$value" ;;
+            dest)
+                CONFIG[$il.dest]=$value ;;
+            *)
+                warning "$conf_file:$n: Unknown key '$key' in [$label], ignored" ;;
+        esac
     done < "$conf_file"
-    
+}
+
+# copy a newline-separated CONFIG value into an array
+# Usage: get_list "coding:0.dirs" output_array
+get_list() {
+    local -n _list=$2
+    _list=()
+    local item
+    while IFS= read -r item; do
+        [[ -n "$item" ]] && _list+=("$item")
+    done <<< "${CONFIG[$1]}"
+}
+get_dirs()     { get_list "$1.dirs" "$2"; }
+get_excludes() { get_list "$1.excludes" "$2"; }
+
+# destination of an indexed label, DEFAULT_DEST (bsync.conf) if none
+# Usage: dest=$(get_dest "coding:0")
+get_dest() {
+    local dest=${CONFIG[$1.dest]}
+    [[ -z "$dest" ]] && dest=$(expand_tilde "${DEFAULT_DEST:-}")
+    printf '%s\n' "$dest"
+}
+
+# indexed labels of a label name
+# Usage: get_labels_by_name "coding" output_array
+get_labels_by_name() {
+    local -n _matching=$2
+    _matching=()
+    local il
+    for il in "${LABELS[@]}"; do
+        [[ "${CONFIG[$il.label]}" == "$1" ]] && _matching+=("$il")
+    done
     return 0
 }
 
-# Get directories for a label as an array
-# Usage: get_dirs "coding:0" dirs_output_array
-get_dirs() {
-    local indexed_label="$1"
-    local -n output_ref="$2"
-    
-    output_ref=()
-    
-    while IFS= read -r dir; do
-        if [[ -n "$dir" ]]; then
-            output_ref+=("$dir")
-        fi
-    done <<< "${CONFIG[$indexed_label.dirs]}"
-}
-
-# Get exclusions for a label as an array
-# Usage: get_excludes "coding:0" excludes_output_array
-get_excludes() {
-    local indexed_label="$1"
-    local -n output_ref="$2"
-    
-    output_ref=()
-    
-    while IFS= read -r excl; do
-        if [[ -n "$excl" ]]; then
-            output_ref+=("$excl")
-        fi
-    done <<< "${CONFIG[$indexed_label.excludes]}"
-}
-
-# Get destination for a label (falls back to DEFAULT_DEST from bsync.conf)
-# Usage: dest=$(get_dest "coding:0")
-get_dest() {
-    local indexed_label="$1"
-    local dest="${CONFIG[$indexed_label.dest]}"
-    [[ -z "$dest" ]] && dest=$(expand_tilde "${DEFAULT_DEST:-}")
-    echo "$dest"
-}
-
-# Get the label name without index
-# Usage: label_name=$(get_label_name "coding:0")  # Returns "coding"
-get_label_name() {
-    local indexed_label="$1"
-    echo "${CONFIG[$indexed_label.label]}"
-}
-
-# Get the index of an indexed label
-# Usage: index=$(get_label_index "coding:0")  # Returns "0"
-get_label_index() {
-    local indexed_label="$1"
-    echo "${CONFIG[$indexed_label.index]}"
-}
-
-# Get all indexed labels matching a specific label name
-# Usage: get_labels_by_name "coding" matching_labels_array
-get_labels_by_name() {
-    local label_name="$1"
-    local -n output_ref="$2"
-    
-    output_ref=()
-    for indexed_label in "${LABELS[@]}"; do
-        if [[ "${CONFIG[$indexed_label.label]}" == "$label_name" ]]; then
-            output_ref+=("$indexed_label")
-        fi
-    done
-}
-
-# Get unique label names (without duplicates)
-# Usage: get_unique_labels unique_labels_array
-# parameter is output array name
+# label names, without duplicates, in file order
+# Usage: get_unique_labels output_array
 get_unique_labels() {
-    local -n output_ref="$1"
-    
-    output_ref=()
+    local -n _unique=$1
+    _unique=()
     local -A seen=()
-    
-    for indexed_label in "${LABELS[@]}"; do
-        local label_name=$(get_label_name "$indexed_label")
-        if [[ -z "${seen[$label_name]}" ]]; then
-            seen[$label_name]=1
-            output_ref+=("$label_name")
-        fi
+    local il name
+    for il in "${LABELS[@]}"; do
+        name=${CONFIG[$il.label]}
+        [[ -n "${seen[$name]:-}" ]] && continue
+        seen[$name]=1
+        _unique+=("$name")
     done
 }
 
-# Display the entire configuration
+# display the parsed configuration (bsync -C)
 print_config() {
-    for indexed_label in "${LABELS[@]}"; do
-        label_name=$(get_label_name "$indexed_label")
-        label_index=$(get_label_index "$indexed_label")
-        
-        echo "$(change_color "$CYAN")>>> $(change_color "$RESET$BOLD")Processing label:$(change_color "$RESET") $label_name $(change_color "$DIM")(#$label_index)$(change_color "$RESET")"
-        
-        echo "    $(change_color "$BOLD")Indexed Label:$(change_color "$RESET") $indexed_label"
-        
-        dest=$(get_dest "$indexed_label")
-        echo "    $(change_color "$BOLD")Dest:$(change_color "$RESET") $dest"
-        
-        declare -a dirs
-        get_dirs "$indexed_label" dirs
-        
-        echo "    $(change_color "$BOLD")Directories (${#dirs[@]}):$(change_color "$RESET")"
-        for dir in "${dirs[@]}"; do
-            echo "      - $dir"
-        done
-        
-        declare -a excludes
-        get_excludes "$indexed_label" excludes
-        
-        echo "    $(change_color "$BOLD")Exclusions (${#excludes[@]}):$(change_color "$RESET")"
-        for excl in "${excludes[@]}"; do
-            echo "      - $excl"
-        done
-        
-        echo ""
-        
-        dirs=()
-        excludes=()
+    local il
+    local -a items=()
+    for il in "${LABELS[@]}"; do
+        printf '%s>>>%s %sProcessing label:%s %s %s(#%s)%s\n' \
+            "$CYAN" "$RESET" "$BOLD" "$RESET" "${CONFIG[$il.label]}" "$DIM" "${il##*:}" "$RESET"
+        printf '    %sIndexed Label:%s %s\n' "$BOLD" "$RESET" "$il"
+        printf '    %sDest:%s %s\n' "$BOLD" "$RESET" "$(get_dest "$il")"
+        get_dirs "$il" items
+        printf '    %sDirectories (%d):%s\n' "$BOLD" "${#items[@]}" "$RESET"
+        (( ${#items[@]} )) && printf '      - %s\n' "${items[@]}"
+        get_excludes "$il" items
+        printf '    %sExclusions (%d):%s\n' "$BOLD" "${#items[@]}" "$RESET"
+        (( ${#items[@]} )) && printf '      - %s\n' "${items[@]}"
+        echo
     done
 }

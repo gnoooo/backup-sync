@@ -140,6 +140,12 @@ bsync -h              # help
 
 **Exit status:** `0` if every sync succeeded, `1` otherwise. The last line says which labels failed.
 
+Invalid input is refused with a message instead of being ignored: unknown options, extra arguments (`bsync coding`), two `--label`, an empty label, a non-numeric `NB_SNAPSHOTS`. `--label=coding` is accepted too.
+
+Only one sync runs at a time: a second `bsync` (for example a manual run while the timer is running) stops with `Another bsync is already running`.
+
+Snapshots are listed before each sync. Add `-v` to see the disk usage of each one: shared (hard-linked) files are counted once, so each line shows what that snapshot really adds.
+
 Environment variables: `NO_COLOR` disables colors (they are also disabled when the output is not a terminal), `BSYNC_CONF_DIR` uses another configuration folder, `SYNC_FILE` another FileSync.conf.
 
 ## Backup layout
@@ -170,7 +176,8 @@ With `NB_SNAPSHOTS` = 0 or 1, everything is synced directly into the destination
 ## Safety
 
 - **The destination must exist.** bsync never creates it: if the NAS is not mounted, the folder is missing and the sync is refused, instead of silently filling your local disk. Point `dest` to a folder *inside* the mount (`/mnt/nas/backups/`), not to the mount point itself (`/mnt/nas` exists even when nothing is mounted). Create a new destination once by hand: `mkdir -p /mnt/nas/backups`.
-- **Test with `-n` first**, especially after changing exclusions or adding `--delete`.
+- **Test with `-n` first**, especially after changing exclusions or adding `--delete`. The dry-run shows the exact rsync command, one argument per line.
+- Ctrl-C is safe: the current full backup is left `.incomplete` (see above), temporary files are removed and the terminal is restored.
 - rsync errors (missing source, permission denied, full disk...) are displayed and make bsync exit with code 1. Files that disappear during the transfer (rsync code 24) only produce a warning.
 
 ## Automation

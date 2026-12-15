@@ -1,66 +1,77 @@
 #!/bin/bash
 
-# Main script
+# bsync entry point
 
-# Detect installation context
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-# Determine paths based on installation script location
-# if the script is in the project directory structure: development mode
-# else: installed mode
-if [[ -f "$SCRIPT_DIR/../install.sh" ]]; then
-    # Development mode: running from project directory
-    PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-    export SRC_PATH="$PROJECT_ROOT/src"
-    CONF_DIR="$PROJECT_ROOT"
+# Development mode when run from the project folder (bin/../install.sh
+# exists): sources and configuration are taken from the project.
+# Installed mode otherwise: sources in <prefix>/share/backup-sync/src
+# (prefix = parent of this bin/ folder), configuration in ~/.config/bsync.
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+PREFIX="$(dirname "$SCRIPT_DIR")"
+if [[ -f "$PREFIX/install.sh" ]]; then
+    SRC_PATH="$PREFIX/src"
+    CONF_DIR="$PREFIX"
 else
-    # Installed mode: running from /usr/local/bin or similar
-    export SRC_PATH="/usr/local/share/backup-sync/src"
+    SRC_PATH="$PREFIX/share/backup-sync/src"
     CONF_DIR="$HOME/.config/bsync"
 fi
+CONF_DIR="${BSYNC_CONF_DIR:-$CONF_DIR}"   # profiles, tests
+SYNC_FILE="${SYNC_FILE:-$CONF_DIR/FileSync.conf}"
 
-# BSYNC_CONF_DIR overrides the configuration directory (profiles, tests)
-CONF_DIR="${BSYNC_CONF_DIR:-$CONF_DIR}"
+for module in print_format print_help args_parsing conf_parsing \
+              processing/snapshots_manager processing/label_process processing/conf_commands; do
+    source "$SRC_PATH/$module.sh" || { echo "bsync: cannot load $SRC_PATH/$module.sh" >&2; exit 1; }
+done
 
-# Load global configuration
-if [[ -f "$CONF_DIR/bsync.conf" ]]; then
-    source "$CONF_DIR/bsync.conf"
-elif [[ -f "$HOME/.config/bsync/bsync.conf" ]]; then
-    source "$HOME/.config/bsync/bsync.conf"
-    CONF_DIR="$HOME/.config/bsync"
-else
-    echo "Error: bsync.conf not found in $CONF_DIR or ~/.config/bsync/" >&2
+# global configuration, checked before anything runs
+if [[ ! -f "$CONF_DIR/bsync.conf" ]]; then
+    error "bsync.conf not found in $CONF_DIR"
     exit 1
 fi
+source "$CONF_DIR/bsync.conf" || { error "cannot load $CONF_DIR/bsync.conf"; exit 1; }
+for setting in NB_SNAPSHOTS SNAPSHOT_HARDLINKS; do
+    if [[ -n "${!setting:-}" && ! "${!setting}" =~ ^[0-9]+$ ]]; then
+        error "$setting must be a number in $CONF_DIR/bsync.conf (got '${!setting}')"
+        exit 1
+    fi
+done
 
-# Set sync file location and export for child scripts
-export SYNC_FILE="${SYNC_FILE:-$CONF_DIR/FileSync.conf}"
+# temporary files and terminal state are always cleaned up, even on Ctrl-C
+BSYNC_TMP=$(mktemp -d -t bsync.XXXXXX) || exit 1
+cleanup() {
+    [[ -t 2 ]] && printf '\033[?25h' >&2   # cursor back if hidden by the bar
+    rm -rf -- "$BSYNC_TMP"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# Source necessary scripts
-source "$SRC_PATH/processing.sh"
-source "$SRC_PATH/print_format.sh"
-source "$SRC_PATH/print_help.sh"
+# only one sync at a time (timer + manual run would write the same snapshot)
+acquire_lock() {
+    command -v flock >/dev/null || return 0
+    exec 9>"${XDG_RUNTIME_DIR:-/tmp}/bsync-$(id -u).lock" || return 0
+    flock -n 9 || { error "Another bsync is already running"; return 1; }
+}
 
-
-# Parse command line arguments
-if ! parse_args "$@"; then
-    echo -e "${RED}${BOLD}Error:${RESET} ${RED}Parsing arguments.${RESET}" >&2
-    print_main_help
-    exit 1
-fi
-
-# Check arguments for conflicts or required parameters
-if ! check_args; then
-    print_main_help
-    exit 1
-fi
-
-# If help is requested, print help and exit
-if [[ $HELP -eq 1 ]]; then
+parse_args "$@" && check_args || { print_main_help >&2; exit 1; }
+if (( HELP )); then
     print_main_help
     exit 0
 fi
 
-main_process
-
-exit $?
+rc=0
+if (( LIST_LABELS )); then
+    list_labels || rc=1
+    if (( ADD_SYNC && rc == 0 )); then echo; add_sync || rc=1; fi
+elif (( ALL_LABELS )); then
+    { acquire_lock && all_labels_process; } || rc=1
+elif [[ -n "$LABEL" ]]; then
+    { acquire_lock && label_process; } || rc=1
+elif (( ADD_SYNC )); then
+    add_sync || rc=1
+elif (( EDIT_SYNCS )); then
+    edit_syncs || rc=1
+elif (( PARSE_CONF )); then
+    parse_conf_process || rc=1
+fi
+exit "$rc"

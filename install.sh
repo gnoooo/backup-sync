@@ -38,8 +38,10 @@ install -m 755 bin/bsync "$INSTALL_BIN/bsync"
 
 # Install source files
 echo "Installing source files to $INSTALL_SHARE..."
+rm -rf "${INSTALL_SHARE:?}/src"   # no stale file from a previous version
+mkdir -p "$INSTALL_SHARE/src"
 cp -r src/* "$INSTALL_SHARE/src/"
-chmod -R 644 "$INSTALL_SHARE/src/"*.sh
+find "$INSTALL_SHARE/src" -type f -exec chmod 644 {} \;
 find "$INSTALL_SHARE/src" -type d -exec chmod 755 {} \;
 
 # Install documentation

@@ -1,13 +1,8 @@
 #!/bin/bash
 
-# Sources
-source "$SRC_PATH/print_format.sh"
-
-# Script to print help messages
-
-# Main help message
+# Help message (bsync -h)
 print_main_help() {
-    echo -e "${BOLD}${BLUE}Usage:${RESET} bsync ${MAGENTA}[OPTIONS]${RESET}
+    echo "${BOLD}${BLUE}Usage:${RESET} bsync ${MAGENTA}[OPTIONS]${RESET}
        Without option, all labels are synced (full backup, timestamped snapshot).
 
 ${BOLD}${MAGENTA}Options:${RESET}

@@ -97,6 +97,13 @@ for combo in "-l x -L" "-l x -a" "-l x -e" "-l x -C" "-L -e" "-a -e" "-e -C"; do
 done
 assert_eq "label starting with a dash" "conflict" "$(args_state -l -n)"
 args_state -z >/dev/null; assert_eq "unknown option exits 1" "1" "$?"
+args_state --version >/dev/null; assert_eq "unknown long option exits 1" "1" "$?"
+assert_contains "unknown long option named" "Unknown option: --version" "$("$BSYNC" --version 2>&1)"
+args_state coding >/dev/null; assert_eq "unexpected argument exits 1" "1" "$?"
+args_state -a coding >/dev/null; assert_eq "-a with an argument exits 1" "1" "$?"
+args_state -l a -l b >/dev/null; assert_eq "two --label exit 1" "1" "$?"
+args_state --label >/dev/null; assert_eq "--label without value exits 1" "1" "$?"
+assert_eq "--label=photos" "l=photos all=0 L=0 a=0 e=0 C=0 n=0 v=0 h=0" "$(args_state --label=photos)"
 args_state -l >/dev/null; assert_eq "-l without value exits 1" "1" "$?"
 
 # ---------------------------------------------------------------- config
@@ -130,6 +137,11 @@ assert_no_file  "\$(...) not executed"           "$T/PWNED"
 assert_contains "duplicated label indexed"       "Indexed Label: coding:1" "$out"
 assert_contains "tilde expanded in dest"         "Dest: $HOME/backup" "$out"
 assert_contains "unknown key warned"             "Unknown key 'unknown'" "$out"
+printf '[odd]\ndir = -n\ndir = /a\\tb\nnot a key line\n' > "$T/conf/odd.conf"
+out=$(SYNC_FILE="$T/conf/odd.conf" BSYNC_CONF_DIR="$T/conf" "$BSYNC" -C 2>&1)
+assert_contains "value '-n' kept"                "- -n" "$out"
+assert_contains "backslashes kept literally"     '- /a\tb' "$out"
+assert_contains "invalid line reported"          "odd.conf:4: invalid line ignored" "$out"
 out=$(bsync -L)
 assert_contains "-L counts duplicates"           "coding (2)" "$out"
 write_bsync_conf 0 "$T/default"
@@ -220,7 +232,7 @@ out=$(bsync -n); rc=$?
 assert_eq "full dry-run exits 0" "0" "$rc"
 assert_contains "dry-run announces removals" "Would remove: $T/dest/snapshots/2020-01-01_00-00-00" "$out"
 assert_eq "dry-run removes nothing" "4" "$(find "$T/dest/snapshots" -mindepth 1 -maxdepth 1 | wc -l)"
-assert_contains "dry-run destination not corrupted" "'$T/dest/snapshots/20" "$out"
+assert_contains "dry-run destination not corrupted" "    $T/dest/snapshots/20" "$out"
 out=$(bsync); rc=$?
 assert_eq "full backup exits 0" "0" "$rc"
 assert_eq "NB_SNAPSHOTS=3 keeps 3 snapshots" "3" "$(find "$T/dest/snapshots" -mindepth 1 -maxdepth 1 | wc -l)"
@@ -274,8 +286,8 @@ dir = $T/src/data/
 dest = $T/dest
 EOC
 out=$(bsync -n)
-assert_not_contains "link-dest never uses an incomplete snapshot" ".incomplete'" "$(grep -- '--link-dest' <<< "$out")"
-assert_contains "link-dest uses the newest complete snapshot" "--link-dest='$T/dest/snapshots/2020-01-03_00-00-00'" "$out"
+assert_not_contains "link-dest never uses an incomplete snapshot" ".incomplete" "$(grep -- '--link-dest' <<< "$out")"
+assert_contains "link-dest uses the newest complete snapshot" "--link-dest=$T/dest/snapshots/2020-01-03_00-00-00" "$out"
 sleep 1.1
 out=$(bsync); rc=$?
 assert_eq "success after failures exits 0" "0" "$rc"
@@ -309,6 +321,22 @@ assert_eq "add sync without dir exits 1" "1" "$rc"
 cleanup
 
 # ---------------------------------------------------------------- output
+
+section "Global configuration"
+new_sandbox
+echo 'NB_SNAPSHOTS=five' >> "$T/conf/bsync.conf"
+out=$(bsync -L); rc=$?
+assert_eq "non-numeric NB_SNAPSHOTS exits 1" "1" "$rc"
+assert_contains "non-numeric NB_SNAPSHOTS explained" "NB_SNAPSHOTS must be a number" "$out"
+cleanup
+
+section "Add sync without final newline"
+new_sandbox
+printf '[existing]\ndir = /tmp\ndest = /tmp' > "$T/conf/FileSync.conf"
+printf 'new\n/data\n\n\n/backup\n' | EDITOR=true bsync -a >/dev/null
+assert_contains "new section on its own line" $'dest = /tmp\n[new]' "$(cat "$T/conf/FileSync.conf")"
+assert_eq "both sections parsed" "2" "$(bsync -L | grep -c '>>>')"
+cleanup
 
 section "Output"
 new_sandbox
