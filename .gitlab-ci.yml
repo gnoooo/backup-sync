@@ -1,0 +1,7 @@
+test:
+  image: ubuntu:24.04
+  before_script:
+    - apt-get update && apt-get install -y rsync shellcheck
+  script:
+    - shellcheck -x -S error bin/bsync install.sh uninstall.sh src/*.sh src/processing/*.sh test/*.sh
+    - test/run_tests.sh

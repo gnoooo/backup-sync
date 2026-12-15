@@ -90,20 +90,29 @@ declare -A CONFLICTS=(
     [EDIT_SYNCS]="PARSE_CONF"
 )
 
+# true if an option is set: non-empty and not 0 (works for LABEL, a string,
+# and for the 0/1 flags; (( $LABEL )) would evaluate the label as arithmetic)
+is_set() {
+    local value="${!1}"
+    [[ -n "$value" && "$value" != 0 ]]
+}
+
 # Check arguments (conflicts, required args, etc.)
 check_args() {
     # If help is requested, no need to check further
     (( HELP )) && return 0
 
     # Check for conflicts
+    local opt conflict
     for opt in "${!CONFLICTS[@]}"; do
-        (( ${!opt} )) || continue
+        is_set "$opt" || continue
 
         for conflict in ${CONFLICTS[$opt]}; do
-            if (( ${!conflict} )); then
+            if is_set "$conflict"; then
+                local opt_name="${opt,,}" conflict_name="${conflict,,}"
                 printf '%bError:%b --%s cannot be used with --%s\n' \
                     "$RED$BOLD" "$RESET" \
-                    "${opt,,}" "${conflict,,}" >&2
+                    "${opt_name//_/-}" "${conflict_name//_/-}" >&2
                 return 1
             fi
         done

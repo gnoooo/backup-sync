@@ -19,6 +19,9 @@ else
     CONF_DIR="$HOME/.config/bsync"
 fi
 
+# BSYNC_CONF_DIR overrides the configuration directory (profiles, tests)
+CONF_DIR="${BSYNC_CONF_DIR:-$CONF_DIR}"
+
 # Load global configuration
 if [[ -f "$CONF_DIR/bsync.conf" ]]; then
     source "$CONF_DIR/bsync.conf"
