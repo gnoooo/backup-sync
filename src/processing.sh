@@ -28,12 +28,12 @@ main_process() {
     elif [[ $ALL_LABELS -eq 1 ]]; then
         # Process sync for all labels
         all_labels_process
-        exit 0
+        exit $?
 
     elif [[ -n "$LABEL" ]]; then
         # Process sync for the given label
         label_process
-        exit 0
+        exit $?
 
     elif [[ $ADD_SYNC -eq 1 ]]; then
         # Add a new sync configuration

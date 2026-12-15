@@ -221,7 +221,6 @@ sudo ./uninstall.sh
 **Required:**
 - bash >= 4.0
 - rsync
-- script (util-linux)
 - coreutils (tr, tail, grep, etc.)
 
 **Optional:**
@@ -459,6 +458,9 @@ sudo mount -t cifs //192.168.1.100/backup /mnt/nas -o username=user
 - Labels can be intentionally duplicated
 - The `--delete` option in `RSYNC_OPT` will delete destination files absent from the source
 - Ensure you have enough disk space on the destination
+- The destination (`dest` or `DEFAULT_DEST`) must already exist: bsync never creates it and refuses to sync if it is missing, so an unmounted NAS cannot silently fill your local disk. Point `dest` to a folder *inside* the mount (e.g. `/mnt/nas/backups/`), not to the mount point itself
+- Each source keeps its absolute path under the destination: `~/Pictures/Wallpapers` is saved in `dest/latest/home/<user>/Pictures/Wallpapers`
+- `bsync` exits with a non-zero code if any sync failed (handy for cron / systemd timers)
 
 ## Troubleshooting
 
@@ -475,9 +477,9 @@ $ ./bin/bsync -l coding
 [                                        ]   1% / 115.47K / 81.15MB/s / 0:00:00
 ```
 
-**Cause:** The data that is synced is too light.
+**Cause:** The data that is synced is too light (rsync finishes before reporting more progress).
 
-**Solution:** Try with a bigger folder, e.g., > 20MB or more.
+**Solution:** Nothing to fix: check the final message (`completed` or `error(s)`) and the exit code.
 
 
 ## Incoming

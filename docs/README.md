@@ -335,6 +335,9 @@ sudo mount -t cifs //192.168.1.100/backup /mnt/nas -o username=user
 - Labels can be intentionally duplicated
 - The `--delete` option in `RSYNC_OPT` will delete destination files absent from the source
 - Ensure you have enough disk space on the destination
+- The destination (`dest` or `DEFAULT_DEST`) must already exist: bsync never creates it and refuses to sync if it is missing, so an unmounted NAS cannot silently fill your local disk. Point `dest` to a folder *inside* the mount (e.g. `/mnt/nas/backups/`), not to the mount point itself
+- Each source keeps its absolute path under the destination: `~/Pictures/Wallpapers` is saved in `dest/latest/home/<user>/Pictures/Wallpapers`
+- `bsync` exits with a non-zero code if any sync failed (handy for cron / systemd timers)
 
 ## Troubleshooting
 
@@ -353,7 +356,6 @@ Licensed under the GPL-3.0-or-later License. See the LICENSE file for more detai
 **Required:**
 - bash >= 4.0 (for associative arrays)
 - rsync (file synchronization)
-- script (util-linux, for progress monitoring)
 - coreutils (tr, tail, grep, etc.)
 
 **Optional:**

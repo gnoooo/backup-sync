@@ -16,34 +16,49 @@ get_snapshot_datetime() {
     echo "$SNAPSHOT_DATETIME"
 }
 
-# clean old snapshots, keeping only the N most recent
+# list snapshot directory names (format: YYYY-MM-DD_HH-MM-SS), newest first
+# Usage: list_snapshots "/dest/snapshots" output_array
+list_snapshots() {
+    local snapshots_dir=$1
+    local -n list_ref=$2
+    list_ref=()
+    local dir
+    while IFS= read -r dir; do
+        [[ -n "$dir" ]] && list_ref+=("$(basename "$dir")")
+    done < <(find "$snapshots_dir" -mindepth 1 -maxdepth 1 -type d -name "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_*" 2>/dev/null | sort -r)
+}
+
+# clean old snapshots, keeping only the N most recent (current one included)
+# All messages go to stderr: this runs inside $(get_snapshot_dest ...)
 cleanup_old_snapshots() {
     local dest_base=$1
     local nb_snapshots=$2
+    local current=$3   # snapshot being created (may not exist yet in dry-run)
     
     [[ $VERBOSE -eq 1 ]] && echo "(verbose) Cleaning old snapshots in $dest_base" >&2
     
-    # find all snapshot directories (format: YYYY-MM-DD_HH-MM-SS)
-    local -a snapshots=()
-    while IFS= read -r dir; do
-        [[ -n "$dir" ]] && snapshots+=("$(basename "$dir")")
-    done < <(find "$dest_base" -maxdepth 1 -type d -name "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_*" 2>/dev/null | sort -r)
-    
+    # previous snapshots only (the current one is always kept)
+    local -a all_snapshots=() snapshots=()
+    list_snapshots "$dest_base" all_snapshots
+    local snap
+    for snap in "${all_snapshots[@]}"; do
+        [[ "$snap" != "$current" ]] && snapshots+=("$snap")
+    done
+
     local snapshot_count=${#snapshots[@]}
-    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Found $snapshot_count existing snapshots" >&2
-    
-    # remove snapshots beyond NB_SNAPSHOTS limit
-    if [[ $snapshot_count -ge $nb_snapshots ]]; then
-        for (( i = nb_snapshots - 1; i < snapshot_count; i++ )); do
-            local old_snapshot="${dest_base}/${snapshots[$i]}"
-            [[ $VERBOSE -eq 1 ]] && echo "(verbose) Removing old snapshot: ${snapshots[$i]}" >&2
-            if [[ $DRY_RUN -eq 1 ]]; then
-                echo -e "${YELLOW}[dry-run]${RESET} Would remove: $old_snapshot"
-            else
-                rm -rf "$old_snapshot"
-            fi
-        done
-    fi
+    [[ $VERBOSE -eq 1 ]] && echo "(verbose) Found $snapshot_count previous snapshots" >&2
+
+    # keep nb_snapshots - 1 previous snapshots + the current one
+    local i
+    for (( i = nb_snapshots - 1; i < snapshot_count; i++ )); do
+        local old_snapshot="${dest_base}/${snapshots[$i]}"
+        [[ $VERBOSE -eq 1 ]] && echo "(verbose) Removing old snapshot: ${snapshots[$i]}" >&2
+        if [[ $DRY_RUN -eq 1 ]]; then
+            echo -e "${YELLOW}[dry-run]${RESET} Would remove: $old_snapshot" >&2
+        else
+            rm -rf -- "$old_snapshot"
+        fi
+    done
 }
 
 # get the destination path for snapshot-based backups
@@ -78,11 +93,11 @@ get_snapshot_dest() {
     [[ $VERBOSE -eq 1 ]] && echo "(verbose) Creating snapshot directory: $snapshot_dir" >&2
     
     if [[ $DRY_RUN -eq 0 ]]; then
-        mkdir -p "$snapshot_dir"
+        mkdir -p "$snapshot_dir" || return 1
     fi
     
     # clean old snapshots
-    cleanup_old_snapshots "$original_dest/snapshots" "$nb_snapshots"
+    cleanup_old_snapshots "$original_dest/snapshots" "$nb_snapshots" "$snapshot"
     
     echo "$snapshot_dir"
 }
@@ -104,16 +119,14 @@ display_roll_info() {
     fi
     echo ""
     
-    # list existing snapshots
+    # list existing snapshots (stored in dest/snapshots/)
     local -a snapshots=()
-    while IFS= read -r dir; do
-        [[ -n "$dir" ]] && snapshots+=("$(basename "$dir")")
-    done < <(find "$dest_base" -maxdepth 1 -type d -name "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_*" 2>/dev/null | sort -r)
-    
+    list_snapshots "${dest_base}/snapshots" snapshots
+
     if [[ ${#snapshots[@]} -gt 0 ]]; then
         echo -e "${BLUE}Existing snapshots:${RESET}"
         for snapshot in "${snapshots[@]}"; do
-            local snapshot_path="${dest_base}/${snapshot}"
+            local snapshot_path="${dest_base}/snapshots/${snapshot}"
             if [[ -d "$snapshot_path" ]]; then
                 local size=$(du -sh "$snapshot_path" 2>/dev/null | cut -f1)
                 echo -e "  ${GREEN}>>>${RESET} $snapshot  ($size)"

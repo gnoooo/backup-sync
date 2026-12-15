@@ -29,6 +29,7 @@ all_labels_process() {
     echo ""
     
     # Sync each label with is_full_backup=1
+    local -a failed_labels=()
     for label_name in "${unique_labels[@]}"; do
         echo -e "${CYAN}━━━ Syncing label: ${BOLD}$label_name${RESET} ${CYAN}━━━${RESET}"
         
@@ -37,10 +38,14 @@ all_labels_process() {
         
         for indexed_label in "${matching_labels[@]}"; do
             # Call execute_sync from label_process.sh but with full backup mode
-            IS_FULL_BACKUP=1 execute_sync "$indexed_label"
+            IS_FULL_BACKUP=1 execute_sync "$indexed_label" || failed_labels+=("$indexed_label")
         done
         echo ""
     done
     
+    if [[ ${#failed_labels[@]} -gt 0 ]]; then
+        echo -e "${RED}${BOLD}> Full backup finished with ${#failed_labels[@]} error(s):${RESET} ${failed_labels[*]}" >&2
+        return 1
+    fi
     echo -e "${GREEN}${BOLD}> Full backup completed!${RESET}"
 }

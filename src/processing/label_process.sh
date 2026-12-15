@@ -19,31 +19,37 @@ validate_label() {
     fi
 }
 
-# build rsync command
+# build rsync command as an array (no eval: paths with spaces/quotes are safe)
+# Usage: build_rsync_command cmd_array excludes_array dirs_array dest
+# Sources are sent with --relative, so each one keeps its full absolute path
+# under dest (ex: ~/Pictures/Wallpapers -> dest/home/user/Pictures/Wallpapers)
 build_rsync_command() {
-    local -n excludes_ref=$1
-    local -n dirs_ref=$2
-    local dest=$3
-    local common=$4
-    local dry_run=$5
-    
-    local cmd="rsync $RSYNC_OPT --info=progress2" # don't remove progress2, needed for progress monitoring
-    [[ $dry_run -eq 1 ]] && cmd+=" -n"
-    [[ $VERBOSE -eq 1 ]] && cmd+=" --verbose"
-    
+    local -n cmd_ref=$1
+    local -n excludes_ref=$2
+    local -n dirs_ref=$3
+    local dest=$4
+
+    local -a opts=()
+    read -ra opts <<< "$RSYNC_OPT"
+
+    # don't remove progress2, needed for progress monitoring
+    cmd_ref=(rsync "${opts[@]}" --relative --info=progress2 --outbuf=L)
+    [[ $DRY_RUN -eq 1 ]] && cmd_ref+=(-n)
+    [[ $VERBOSE -eq 1 ]] && cmd_ref+=(--verbose)
+
+    local exc dir src
     for exc in "${excludes_ref[@]}"; do
-        cmd+=" --exclude='$(basename "$exc")'"
+        cmd_ref+=("--exclude=$(basename "$exc")")
     done
-    
+
     for dir in "${dirs_ref[@]}"; do
-        cmd+=" '${dir}'"
+        # strip the trailing slash so the directory itself (not only its
+        # content) is copied: two sources can no longer be merged together
+        src="${dir%/}"
+        cmd_ref+=("${src:-/}")
     done
-    
-    # Add destination with proper path separator
-    local full_dest="${dest}/${common#/}"
-    full_dest="${full_dest//\/\//\/}"  # Remove double slashes
-    cmd+=" '${full_dest}'"
-    echo "$cmd"
+
+    cmd_ref+=("${dest%/}/")
 }
 
 # display dry-run information
@@ -51,72 +57,99 @@ display_dry_run_info() {
     local -n excludes_ref=$1
     local -n dirs_ref=$2
     local dest=$3
-    local common=$4
-    
-    echo -e "${YELLOW}${BOLD}(dry-run)${RESET} ${BLUE}rsync ${GREEN}$RSYNC_OPT -n${RESET} \\"
-    
+
+    echo -e "${YELLOW}${BOLD}(dry-run)${RESET} ${BLUE}rsync ${GREEN}$RSYNC_OPT --relative -n${RESET} \\"
+
+    local exc dir
     for exc in "${excludes_ref[@]}"; do
         echo -e "  ${RED}--exclude='$(basename "$exc")'${RESET} \\"
     done
-    
+
     for dir in "${dirs_ref[@]}"; do
-        echo -e "  ${CYAN}'${dir}'${RESET} \\"
+        echo -e "  ${CYAN}'${dir%/}'${RESET} \\"
     done
-    
-    echo -e "  ${MAGENTA}'${dest}${common#/}'${RESET}"
+
+    echo -e "  ${MAGENTA}'${dest%/}/'${RESET}"
     echo ""
     echo -e "${YELLOW}${BOLD}EXECUTING IN DRY-RUN MODE!!! NOTHING WILL BE SENT${RESET}"
 }
 
-# monitor progress from rsync output
-monitor_progress() {
-    local tmp_output=$1
+# draw the progress bar on stderr
+draw_progress() {
+    local percent=$1 size=$2 speed=$3 time=$4
     local width=40
-    local last_percent=-1
-    
-    # read output file and parse progress
-    while kill -0 $$ 2>/dev/null; do
-        [[ ! -f "$tmp_output" ]] && { sleep 0.2; continue; }
-        
-        # extract last line after final carriage return
-        local content=$(tail -c 500 "$tmp_output" 2>/dev/null | tr -d '\0')
-        local line="${content##*$'\r'}"
-        line="${line%%Script done*}"
-        
-        # parse: "70.99M 99% 377.28MB/s 0:00:14 (xfr#18, to-chk=5/28)"
-        if [[ $line =~ ([0-9.]+[KMGT]?)[[:space:]]+([0-9]+)%[[:space:]]+([0-9.]+[KMGT]?B/s)[[:space:]]+([0-9]{1,2}:[0-9]{2}:[0-9]{2})[[:space:]]+\([[:space:]]*xfr ]]; then
-            local size="${BASH_REMATCH[1]}"
-            local percent="${BASH_REMATCH[2]}"
-            local speed="${BASH_REMATCH[3]}"
-            local time="${BASH_REMATCH[4]:0:8}"
-            
-            if [[ $percent -ne $last_percent ]] && [[ $percent =~ ^[0-9]+$ ]]; then
-                last_percent=$percent
-                local filled=$(( percent * width / 100 ))
-                local empty=$(( width - filled ))
-                
-                # Build progress bar
-                printf '\r[' >&2
-                if (( filled > 0 )); then
-                    printf '%*s' "$((filled - 1))" | tr ' ' '=' >&2
-                    printf '>' >&2
+    local filled=$(( percent * width / 100 ))
+    local empty=$(( width - filled ))
+
+    printf '\r[' >&2
+    if (( filled > 0 )); then
+        printf '%*s' "$((filled - 1))" '' | tr ' ' '=' >&2
+        printf '>' >&2
+    fi
+    printf '%*s] %3d%% / %s / %s / %s  ' "$empty" "" "$percent" "$size" "$speed" "$time" >&2
+}
+
+# run rsync, show its progress and report its errors
+# Usage: run_rsync cmd_array ; returns rsync exit code
+run_rsync() {
+    local -n run_cmd_ref=$1
+    local err_file
+    err_file=$(mktemp -t bsync_err.XXXXXX) || return 1
+
+    # only draw the bar when stderr is a terminal
+    local show_progress=0
+    [[ -t 2 ]] && show_progress=1
+    (( show_progress )) && printf '\033[?25l' >&2  # Hide cursor
+
+    # progress2 lines are separated by \r: turn them into real lines
+    "${run_cmd_ref[@]}" 2>"$err_file" | tr '\r' '\n' | {
+        local line last_percent=-1
+        while IFS= read -r line; do
+            # parse: "70.99M 99% 377.28MB/s 0:00:14 (xfr#18, to-chk=5/28)"
+            if [[ $line =~ ([0-9.,]+[KMGT]?B?)[[:space:]]+([0-9]+)%[[:space:]]+([0-9.,]+[KMGT]?B/s)[[:space:]]+([0-9]+:[0-9]{2}:[0-9]{2}) ]]; then
+                local percent="${BASH_REMATCH[2]}"
+                if (( show_progress )) && [[ $percent -ne $last_percent ]]; then
+                    last_percent=$percent
+                    draw_progress "$percent" "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"
                 fi
-                printf '%*s] %3d%% / %s / %s / %s  ' "$empty" "" "$percent" "$size" "$speed" "$time" >&2
+            elif [[ -n "${line//[[:space:]]/}" ]] && (( VERBOSE || DRY_RUN )); then
+                (( show_progress )) && printf '\r\033[K' >&2  # clear the bar line
+                echo "$line"
             fi
+        done
+    }
+    local rc=${PIPESTATUS[0]}
+
+    (( show_progress )) && printf '\n\033[?25h' >&2  # Newline + Show cursor
+
+    if [[ $rc -ne 0 ]]; then
+        if [[ $rc -eq 24 ]]; then
+            # 24 = some source files vanished during the transfer: not fatal
+            echo -e "${YELLOW}${BOLD}Warning:${RESET} ${YELLOW}some files vanished during the transfer (rsync code 24)${RESET}" >&2
+            rc=0
+        else
+            echo -e "${RED}${BOLD}Error:${RESET} ${RED}rsync failed (exit code $rc)${RESET}" >&2
+            tail -n 20 "$err_file" | sed 's/^/  /' >&2
         fi
-        sleep 0.2
-    done
+    elif [[ -s "$err_file" && $VERBOSE -eq 1 ]]; then
+        sed 's/^/(verbose) rsync: /' "$err_file" >&2
+    fi
+
+    rm -f "$err_file"
+    return "$rc"
 }
 
 # execute synchronization for a given indexed label
+# returns 0 on success, non-zero on failure
 execute_sync() {
     local indexed_label=$1
-    
-    local dest=$(get_dest "$indexed_label")
+
+    local dest
+    dest=$(get_dest "$indexed_label")
     declare -a dirs excludes
     get_dirs "$indexed_label" dirs
     get_excludes "$indexed_label" excludes
-    
+
     # verbose output
     if [[ $VERBOSE -eq 1 ]]; then
         echo "(verbose) Found ${#dirs[@]} directories for label '$indexed_label'."
@@ -126,62 +159,55 @@ execute_sync() {
         echo "(verbose) With exclusions:"
         printf "(verbose)  >>> %s\n" "${excludes[@]}"
     fi
-    
+
+    # sanity checks
+    if [[ -z "$dest" ]]; then
+        echo -e "${RED}${BOLD}Error:${RESET} ${RED}No destination for '$indexed_label' (no 'dest' key and DEFAULT_DEST is empty).${RESET}" >&2
+        return 1
+    fi
+    if [[ ${#dirs[@]} -eq 0 ]]; then
+        echo -e "${RED}${BOLD}Error:${RESET} ${RED}No 'dir' defined for '$indexed_label'.${RESET}" >&2
+        return 1
+    fi
+
+    # never create the base destination ourselves: if it is missing, the NAS
+    # is probably not mounted and we would silently fill the local disk
+    if [[ ! -d "$dest" ]]; then
+        echo -e "${RED}${BOLD}Error:${RESET} ${RED}Destination '$dest' does not exist (is the NAS mounted?).${RESET}" >&2
+        echo -e "       ${RED}If it is a new destination, create it once by hand: mkdir -p '$dest'${RESET}" >&2
+        return 1
+    fi
+
     # handle backup snapshot system if NB_SNAPSHOTS is set and > 1
-    local original_dest="$dest"
-    local is_full_backup=${IS_FULL_BACKUP:-0}  # Set by sync_all_process, default 0
-    
+    local is_full_backup=${IS_FULL_BACKUP:-0}  # Set by all_labels_process, default 0
+
     # use global NB_SNAPSHOTS configuration
     if [[ -n "$NB_SNAPSHOTS" ]] && [[ "$NB_SNAPSHOTS" -gt 1 ]]; then
         [[ $VERBOSE -eq 1 ]] && echo "(verbose) Snapshot system enabled with NB_SNAPSHOTS=$NB_SNAPSHOTS"
-        
+
         # display snapshot info if not in dry-run
         if [[ $DRY_RUN -eq 0 ]]; then
             display_roll_info "$dest" "$NB_SNAPSHOTS" "$is_full_backup"
         fi
-        
-        # get snapshot destination (latest/ for individual sync, datetime/ for full backup)
-        dest=$(get_snapshot_dest "$dest" "$NB_SNAPSHOTS" "$is_full_backup")
-        
+
+        # get snapshot destination (latest/ for individual sync, snapshots/datetime/ for full backup)
+        dest=$(get_snapshot_dest "$dest" "$NB_SNAPSHOTS" "$is_full_backup") || return 1
+
         [[ $VERBOSE -eq 1 ]] && echo "(verbose) Destination adjusted to: $dest"
     fi
-    
-    # determine common prefix (eg. two dirs: /home/user/docs/ and /home/user/pics/ -> common: /home/user/)
-    local common=$(common_prefix "${dirs[@]}")
-    local cmd=$(build_rsync_command excludes dirs "$dest" "$common" $DRY_RUN) # build command
 
-    # execute command in dry-run or actual mode
+    local -a cmd=()
+    build_rsync_command cmd excludes dirs "$dest"
+
     if [[ $DRY_RUN -eq 1 ]]; then
-        display_dry_run_info excludes dirs "$dest" "$common"
-        eval "$cmd"
+        display_dry_run_info excludes dirs "$dest"
     else
-        # ensure destination directory exists (add / between dest and common)
-        local full_dest="${dest}/${common#/}"
-        full_dest="${full_dest//\/\//\/}"  # Remove double slashes
-        mkdir -p "$full_dest"
-        [[ $VERBOSE -eq 1 ]] && echo "Executing: $cmd"
-        
-        # create temporary file for rsync output
-        local tmp_output="/tmp/rsync_output_$$"
-        touch "$tmp_output"
-        
-        printf '\033[?25l' >&2  # Hide cursor
-        
-        # start progress monitor in background
-        monitor_progress "$tmp_output" &
-        local monitor_pid=$!
-        
-        # execute rsync command with output redirected to temporary file
-        script -qfc "$cmd" "$tmp_output" >/dev/null 2>&1 # basically, it will capture the output of rsync (so the progress bar)
-        
-        # give monitor time to process final output
-        sleep 0.3
-        kill $monitor_pid 2>/dev/null
-        wait $monitor_pid 2>/dev/null
-        
-        printf '\n\033[?25h' >&2  # Newline + Show cursor
-        rm -f "$tmp_output"
+        # latest/ or snapshot dir (inside an existing base destination)
+        mkdir -p "$dest" || return 1
+        [[ $VERBOSE -eq 1 ]] && echo "(verbose) Executing: ${cmd[*]}"
     fi
+
+    run_rsync cmd
 }
 
 # main label processing function
@@ -194,7 +220,14 @@ label_process() {
     declare -a matching_labels
     get_labels_by_name "$LABEL" matching_labels
     
+    local failures=0
     for indexed_label in "${matching_labels[@]}"; do
-        execute_sync "$indexed_label"
+        execute_sync "$indexed_label" || ((failures++))
     done
+
+    if [[ $failures -gt 0 ]]; then
+        echo -e "${RED}${BOLD}> Sync of '$LABEL' finished with $failures error(s).${RESET}" >&2
+        return 1
+    fi
+    echo -e "${GREEN}${BOLD}> Sync of '$LABEL' completed!${RESET}"
 }

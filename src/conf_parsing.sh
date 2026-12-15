@@ -8,6 +8,18 @@
 declare -g -A CONFIG=()
 declare -g -a LABELS=()  # Contains indexed labels like "coding:0", "coding:1", "photos:0"
 
+# Expand a leading "~" or "~/" to $HOME, leave everything else untouched
+# Usage: path=$(expand_tilde "~/Documents")
+expand_tilde() {
+    local value="$1"
+    if [[ "$value" == "~" ]]; then
+        value="$HOME"
+    elif [[ "$value" == "~/"* ]]; then
+        value="$HOME/${value:2}"
+    fi
+    printf '%s\n' "$value"
+}
+
 # Parse the entire .conf file
 # Usage: parse_conf "FileSync.conf"
 # Results stored in global CONFIG array and LABELS array
@@ -77,8 +89,8 @@ parse_conf() {
             key=$(echo "$key" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
             value=$(echo "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
             
-            # Expand tilde in value
-            value=$(eval echo "$value")
+            # Expand a leading tilde only (no eval: globs and $(...) stay literal)
+            value=$(expand_tilde "$value")
             
             if [[ -z "$current_section" ]]; then
                 echo "Warning: Key '$key' found outside of section, ignoring" >&2
@@ -147,11 +159,13 @@ get_excludes() {
     done <<< "${CONFIG[$indexed_label.excludes]}"
 }
 
-# Get destination for a label
+# Get destination for a label (falls back to DEFAULT_DEST from bsync.conf)
 # Usage: dest=$(get_dest "coding:0")
 get_dest() {
     local indexed_label="$1"
-    echo "${CONFIG[$indexed_label.dest]}"
+    local dest="${CONFIG[$indexed_label.dest]}"
+    [[ -z "$dest" ]] && dest=$(expand_tilde "${DEFAULT_DEST:-}")
+    echo "$dest"
 }
 
 # Get the label name without index

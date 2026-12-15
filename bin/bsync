@@ -39,17 +39,6 @@ source "$SRC_PATH/print_format.sh"
 source "$SRC_PATH/print_help.sh"
 
 
-common_prefix() {
-  local prefix="${1%/}"; shift
-  while [[ $# -gt 0 ]]; do
-    local i=0
-    while [[ ${prefix:$i:1} == ${1:$i:1} ]]; do ((i++)); [[ $i -ge ${#prefix} ]] && break; done
-    prefix="${prefix:0:$i}"
-    shift
-  done
-  echo "${prefix%/}/"
-}
-
 # Parse command line arguments
 if ! parse_args "$@"; then
     echo -e "${RED}${BOLD}Error:${RESET} ${RED}Parsing arguments.${RESET}" >&2
@@ -71,4 +60,4 @@ fi
 
 main_process
 
-exit 0
+exit $?

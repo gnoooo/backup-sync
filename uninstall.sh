@@ -10,7 +10,11 @@ echo "Uninstalling backup-sync..."
 INSTALL_BIN="/usr/local/bin"
 INSTALL_SHARE="/usr/local/share/backup-sync"
 INSTALL_DOC="/usr/local/share/doc/backup-sync"
-USER_CONF_DIR="$HOME/.config/bsync"
+# When run through sudo, target the invoking user's home, not /root
+TARGET_USER="${SUDO_USER:-$USER}"
+TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+TARGET_HOME="${TARGET_HOME:-$HOME}"
+USER_CONF_DIR="$TARGET_HOME/.config/bsync"
 
 # Check if running with appropriate privileges for system uninstall
 if [[ ! -w "$INSTALL_BIN" ]]; then

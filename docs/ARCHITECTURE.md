@@ -100,7 +100,7 @@ The script automatically detects its execution context:
 **Global variables exported:**
 - `SRC_PATH`: Path to source scripts (exported for all child scripts)
 - `SYNC_FILE`: Path to FileSync.conf (exported)
-- `common_prefix()`: Utility function to extract common path prefix
+- Exits with the exit code of `main_process` (non-zero if a sync failed)
 
 ### 2. Argument parsing (`src/args_parsing.sh`)
 
@@ -327,89 +327,42 @@ execute_sync(indexed_label) {
         dest=$(get_snapshot_dest "$dest" "$NB_SNAPSHOTS" "$is_full_backup")
     fi
     
-    # Common prefix and command construction
-    common=$(common_prefix "${dirs[@]}")
-    cmd=$(build_rsync_command excludes dirs "$dest" "$common" $DRY_RUN)
-    
-    # Execution
-    if [[ $DRY_RUN -eq 1 ]]; then
-        display_dry_run_info ...
-        eval "$cmd"
-    else
-        run_with_progress "$cmd"
-    fi
+    # Command construction (bash array, no eval)
+    build_rsync_command cmd excludes dirs "$dest"
+
+    # Execution (returns rsync exit code)
+    [[ $DRY_RUN -eq 1 ]] && display_dry_run_info ... || mkdir -p "$dest"
+    run_rsync cmd
 }
 ```
 
 **Path construction:**
 ```bash
-# Ensure proper directory separator
-local full_dest="${dest}/${common#/}"
-full_dest="${full_dest//\/\//\/}"  # Remove double slashes
-mkdir -p "$full_dest"
+# Each source is sent with --relative and without trailing slash, so it keeps
+# its full absolute path under dest:
+#   ~/Pictures/Wallpapers  ->  dest/home/user/Pictures/Wallpapers
+# The base dest is never created by bsync: if it does not exist the sync is
+# refused (the NAS is probably not mounted). Only latest/ or snapshots/<date>/
+# are created inside it.
 ```
 
 #### Step 3: Execution with progress bar
 
-**Technical mechanism:**
-1. **Capture with `script`:**
-   ```bash
-   script -qfc "$cmd" "$tmp_output" >/dev/null 2>&1
-   ```
-   - `script` forces rsync to think it's connected to a TTY
-   - Disables output buffering
-   - Captures all carriage returns (`\r`) used by rsync
+`run_rsync` runs rsync directly (no `script`, no background process):
 
-2. **Background monitoring:**
-   ```bash
-   (
-       while kill -0 $$ 2>/dev/null; do
-           # Read temporary file
-           content=$(tail -c 500 "$tmp_output" | tr -d '\0')
-           line="${content##*$'\r'}"  # Extract after last \r
-           line="${line%%Script done*}"  # Remove script message
-           
-           # Extract with regex
-           if [[ $line =~ format_regex ]]; then
-               # Display progress bar
-               printf '\r[====>    ] %d%% / %s / %s / %s  ' ...
-           fi
-           sleep 0.2
-       done
-   ) &
-   ```
-
-3. **Parsed rsync format:**
-   ```
-   70.99M  99%  377.28MB/s    0:00:14 (xfr#18, to-chk=5/28)
-   ```
-   
-   **Capture regex:**
-   ```bash
-   ([0-9.]+[KMGT]?)        # Transferred size
-   [[:space:]]+
-   ([0-9]+)%               # Percentage
-   [[:space:]]+
-   ([0-9.]+[KMGT]?B/s)     # Speed
-   [[:space:]]+
-   ([0-9]{1,2}:[0-9]{2}:[0-9]{2})  # Time (h:mm:ss)
-   [[:space:]]+\([[:space:]]*xfr   # Anchor: " (xfr"
-   ```
-
-4. **Dynamic display:**
-   - Hidden cursor: `\033[?25l`
-   - Carriage return to rewrite: `\r`
-   - Progressive bar with `=` and `>` characters
-   - Cursor shown again: `\033[?25h`
-
-**Cleanup handling:**
 ```bash
-kill $monitor_pid 2>/dev/null
-wait $monitor_pid 2>/dev/null
-printf '\n' >&2
-printf '\033[?25h' >&2  # Show cursor again
-rm -f "$tmp_output"
+"${cmd[@]}" 2>"$err_file" | tr '\r' '\n' | while read -r line; do
+    # progress2 line -> draw the bar on stderr (only if stderr is a TTY)
+    # other lines    -> printed in verbose / dry-run mode
+done
+rc=${PIPESTATUS[0]}
 ```
+
+- `--outbuf=L` makes rsync flush each line, so the bar updates live
+- stderr of rsync is kept in a temp file and printed (last 20 lines) on failure
+- exit code 24 (files vanished during transfer) is only a warning
+- the exit code is propagated to `label_process` / `all_labels_process`, which
+  print a summary and make `bsync` exit with 1 if any sync failed
 
 ## Global configuration (`bsync.conf`)
 
@@ -531,25 +484,25 @@ If a `*_process.sh` file becomes too large or contains distinct logical blocks, 
 3. Call the main function from `main_process()` based on argument flags
 
 ### Tilde expansion
-All user paths are expanded via Bash.
+Only a leading `~` / `~/` is expanded (`expand_tilde`). There is no `eval`:
+globs such as `*.tmp` and `$(...)` stay literal.
 
 ### Path handling
-- Trailing slash removal
-- Common prefix calculated with `common_prefix()`
-- Destination constructed: `${dest}${common#/}`
+- Trailing slash removal on sources
+- `rsync --relative`: each source keeps its absolute path under the destination
+- Empty `dest` falls back to `DEFAULT_DEST` (in `get_dest`)
 
 ### Command security
 - Quotes around variables: `"$var"`
-- eval only for rsync after secure construction
+- rsync command built as a bash array, never passed to eval
 - Basename on exclusions to avoid absolute paths
 
 ## Maintenance points of attention
 
 ### Progress bar
 - **Fragile:** Depends on exact rsync `--info=progress2` format
-- **Buffering:** Requires `script` to disable buffering
+- **Buffering:** Relies on `--outbuf=L`
 - **Parsing:** Regex must stop precisely at the right place
-- **Cleanup:** Always kill monitoring process
 - **Two spaces after time:** Workaround to avoid spurious display 
     - e.g., `[=======================================>] 100% / 70.99M / 4.04MB/s / 0:00:1600`
     - So two space at the end to write above the two `00`
@@ -561,7 +514,7 @@ All user paths are expanded via Bash.
 
 ### Compatibility
 - Bash 4+ required (associative arrays)
-- External commands: `rsync`, `script`, `strings`, `tr`, `grep`, `tail`
+- External commands: `rsync`, `tr`, `grep`, `tail`, `find`, `du`
 - ANSI codes: Compatible terminal required
 
 ### Performance
@@ -678,7 +631,7 @@ If format changes:
 ### Progress bar improvement
 
 If rsync changes format:
-1. Capture output example with `script`
+1. Capture output example with `rsync --info=progress2 --outbuf=L ... | tr '\r' '\n'`
 2. Test regex with `[[ string =~ regex ]]`
 3. Adjust regex in `label_process.sh`
 4. Verify extraction with `${BASH_REMATCH[n]}`
@@ -711,7 +664,6 @@ See `test/` folder:
 **Required:**
 - bash >= 4.0
 - rsync
-- script (util-linux)
 - coreutils (tr, tail, grep, etc.)
 
 **Optional:**
