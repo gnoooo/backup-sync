@@ -45,6 +45,7 @@ find "$INSTALL_SHARE/src" -type d -exec chmod 755 {} \;
 # Install documentation
 echo "Installing documentation to $INSTALL_DOC..."
 cp -r docs/* "$INSTALL_DOC/"
+install -m 644 README.md LICENSE "$INSTALL_DOC/"
 
 # Install configuration templates (only if they don't exist)
 if [[ ! -f "$USER_CONF_DIR/bsync.conf" ]]; then

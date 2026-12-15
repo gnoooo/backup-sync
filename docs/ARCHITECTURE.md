@@ -25,15 +25,14 @@ backup-sync/
 │       ├── parse_conf_process.sh     # Parsed configuration display
 │       └── snapshots_manager.sh      # Snapshot rotation and timestamping
 ├── test/
-│   ├── args_parsing_test.sh     # CLI argument parse testing
-│   ├── conf_parsing_test.sh     # Configuration file parse testing
-│   ├── sync_adding_test.sh      # Interactive configuration addition testing
-│   ├── roll_backup_test.sh      # Snapshot system testing
-│   └── FileSyncTest.conf        # Synchronization definitions test
+│   └── run_tests.sh         # Automated test suite (exit code 0 = all passed)
+├── .github/workflows/ci.yml # GitHub CI (shellcheck + tests)
+├── .gitlab-ci.yml           # GitLab CI (shellcheck + tests)
 ├── install.sh               # System-wide installation script
 ├── uninstall.sh             # Uninstallation script
 ├── bsync.conf               # Global configuration (rsync, snapshots, editor, etc.)
-└── FileSync.conf            # Synchronization definitions
+├── FileSync.conf.example    # Sync definitions template (copied by install.sh)
+└── FileSync.conf            # Your sync definitions in dev mode (git-ignored)
 ```
 
 ## Path management system
@@ -58,6 +57,9 @@ else
     CONF_DIR="$HOME/.config/bsync"
 fi
 ```
+
+`BSYNC_CONF_DIR`, when set, overrides `CONF_DIR` in both modes (used by the
+tests, and handy for several profiles). `SYNC_FILE` can also be set directly.
 
 ### Exported variables
 
@@ -199,7 +201,7 @@ The snapshot system manages timestamped backups with automatic rotation.
 
 **Global state:**
 ```bash
-SNAPSHOT_DATETIME=""  # Shared timestamp for entire backup session, in bsync.conf
+SNAPSHOT_DATETIME  # Shared timestamp for the whole backup session (internal, not a setting)
 ```
 
 **Core functions:**
@@ -230,12 +232,22 @@ snapshots/     # Timestamped snapshot
 snapshots/                  # Direct sync
 ```
 
-#### `cleanup_old_snapshots(dest_base, nb_snapshots)`
+#### `cleanup_old_snapshots(dest_base, nb_snapshots, current)`
 Automatic removal of old snapshots:
-1. Find all timestamped directories: `YYYY-MM-DD_HH-MM-SS`
-2. Sort by date (most recent first)
-3. Remove snapshots beyond `NB_SNAPSHOTS` limit
+1. Find all timestamped directories: `YYYY-MM-DD_HH-MM-SS` (`list_snapshots`)
+2. Sort by date (most recent first), ignoring `current`
+3. Keep `NB_SNAPSHOTS - 1` previous snapshots (+ the current one = `NB_SNAPSHOTS`)
 4. Never touches `latest/` directory
+5. Runs inside `$(get_snapshot_dest ...)`: every message must go to stderr,
+   otherwise it would end up in the destination path
+
+#### Incremental snapshots (`--link-dest`)
+For a full backup, `execute_sync` passes the previous snapshot
+(`get_previous_snapshot`) to rsync with `--link-dest`: unchanged files are
+hard-linked instead of copied, so a snapshot only costs the size of what
+changed. `supports_hardlinks` probes the destination once (some SMB/CIFS
+shares refuse hard links); if it fails, a warning is printed and snapshots are
+full copies. Disabled with `SNAPSHOT_HARDLINKS=0`.
 
 #### `display_roll_info(dest_base, nb_snapshots, is_full_backup)`
 Shows backup status:
@@ -378,7 +390,7 @@ RSYNC_OUT=""                         # rsync output handling
 **Snapshot behavior:**
 - `NB_SNAPSHOTS > 1`: Enables rotation system
   - Individual syncs → `dest/latest/`
-  - Full backups → `dest/YYYY-MM-DD_HH-MM-SS/`
+  - Full backups → `dest/snapshots/YYYY-MM-DD_HH-MM-SS/` (hard-linked to the previous one)
 - `NB_SNAPSHOTS ≤ 1`: Direct sync to `dest/` (no subdirectories)
 
 **Recommended rsync options:**
@@ -584,7 +596,8 @@ sudo ./install.sh
 2. Installs binary with execute permissions
 3. Copies source files with appropriate permissions
 4. Copies documentation
-5. Creates user configuration templates (if they don't exist)
+5. Creates user configuration templates (if they don't exist), in the home of
+   the user who ran `sudo` (`$SUDO_USER`), owned by that user
 
 ### Uninstallation script (`uninstall.sh`)
 
@@ -638,26 +651,21 @@ If rsync changes format:
 
 ## Tests
 
-### Recommended manual tests
-- Sync with simple label
-- Sync with duplicated label
-- Full backup (bsync without args)
-- Snapshot rotation (multiple full backups)
-- Individual sync to latest/ directory
-- Dry-run mode
-- Verbose mode
-- Interactive config addition
-- File editing
-- Paths with spaces
-- Multiple exclusions
-- Non-existent destination (auto-creation)
+```bash
+test/run_tests.sh
+```
 
-### Existing test scripts
-See `test/` folder:
-- `args_parsing_test.sh`
-- `conf_parsing_test.sh`
-- `sync_adding_test.sh`
-- `roll_backup_test.sh` (snapshot system)
+- Plain bash, no framework; exit code 0 if every check passed
+- Each group of checks runs in its own temp sandbox (`mktemp -d`) with its own
+  `bsync.conf` / `FileSync.conf` through `BSYNC_CONF_DIR`: the real config is
+  never read
+- Covers argument parsing and conflicts, config parsing (tilde, literal globs,
+  no command execution, DEFAULT_DEST), real rsync runs (excludes, paths with
+  spaces/quotes, separate sources), error handling and exit codes, snapshot
+  rotation, dry-run, hard links between snapshots, interactive `-a`, colors
+- CI (GitHub Actions and GitLab CI) runs `shellcheck -S error` and the suite
+
+When fixing a bug, add a check reproducing it first.
 
 ## System dependencies
 
@@ -671,5 +679,5 @@ See `test/` folder:
 
 ---
 
-**Last updated:** January 26, 2026  
+**Last updated:** December 15, 2026  
 **Maintainer:** Gno.

@@ -1,509 +1,254 @@
 # Backup-Sync (bsync)
 !["wide_banner"](./images/backup-sync_wide_logo.png)
 
-An automated backup tool using `rsync` to synchronize folders and files to a NAS (Network Attached Storage). Allowing an easy multiple backup sources managing with custom exclusion rules.
+A small bash tool that backs up folders to a NAS (or any mounted disk) with `rsync`. You describe what to back up in a simple INI file, grouped by **labels**, then run `bsync`.
 
 ## Features
 
-- Synchronization of multiple folders simultaneously
-- Exclusion management per folder or file
-- Uses rsync for efficient and incremental transfers
-- **Backup rotation system with incremental backups** (keeps N versions with hard-linking)
-- Simple configuration via .conf file (INI format)
-- Support for duplicate labels (multiple configurations with the same name)
-- Support for relative paths with `~`
-- Dry-run mode to test without executing
-- Verbose mode for detailed tracking
-- **Automatic path detection** (works in development and installed modes)
-- **Easy installation/uninstallation** scripts included
+- Several source folders per label, with exclusion patterns
+- Incremental transfers with `rsync`
+- **Snapshots** for full backups: keeps the N most recent ones, unchanged files are **hard-linked** between snapshots so each one only costs the size of what changed
+- Quick per-label sync into a `latest/` folder
+- **Safe by default**: refuses to sync if the destination does not exist (unmounted NAS), reports rsync errors, exits with a non-zero code on failure
+- Dry-run and verbose modes
+- Duplicate labels (several configurations under the same name)
+- Interactive configuration (`-a`) and quick edit (`-e`)
+- Works from the project folder (development) or installed system-wide
+
+## Requirements
+
+- bash >= 4.0
+- rsync >= 3.1
+- coreutils, findutils (`find`, `du`, `stat`, ...)
+
+```bash
+sudo dnf install rsync        # Fedora
+sudo apt install rsync        # Debian/Ubuntu
+sudo pacman -S rsync          # Arch Linux
+```
 
 ## Installation
 
-### System-wide installation
-
 ```bash
+git clone https://gitlab.com/gnoooo/backup-sync.git
+cd backup-sync
 sudo ./install.sh
 ```
 
 This installs:
-- Binary to `/usr/local/bin/bsync`
-- Sources to `/usr/local/share/backup-sync/src/`
-- Documentation to `/usr/local/share/doc/backup-sync/`
-- Config templates to `~/.config/bsync/`
+- the command to `/usr/local/bin/bsync`
+- the sources to `/usr/local/share/backup-sync/src/`
+- the documentation to `/usr/local/share/doc/backup-sync/`
+- the configuration templates to `~/.config/bsync/` (in the home of the user who ran `sudo`, never overwritten)
+
+Uninstall with `sudo ./uninstall.sh` (it asks before removing your configuration).
 
 ### Development mode
 
-Run directly without installation:
+`./bin/bsync` can be run directly from the project folder: it then uses `bsync.conf` and `FileSync.conf` from the project folder. Create the latter from the template:
 
 ```bash
-./bin/bsync --help
+cp FileSync.conf.example FileSync.conf
 ```
 
-The script automatically detects if it's running from the project directory.
+## Quick start
 
-### Uninstallation
-
-```bash
-sudo ./uninstall.sh
-```
-
-## Project structure
-
-```
-bsync/
-├── FileSync.conf      # Sync configuration file
-├── bsync.conf         # Global configuration (rsync options, snapshots, editor, etc.)
-├── bin/
-│   └── bsync          # Main executable script
-├── src/
-│   ├── args_parsing.sh      # CLI argument parsing
-│   ├── conf_parsing.sh      # .conf file parsing
-│   ├── processing.sh        # Main process orchestrator
-│   ├── print_help.sh        # Help messages
-│   ├── print_format.sh      # Terminal formatting and colors
-│   └── processing/
-│       ├── label_process.sh         # Single label synchronization
-│       ├── all_labels_process.sh    # Full backup (all labels)
-│       ├── list_labels_process.sh   # Labels listing
-│       ├── add_sync_process.sh      # Interactive sync addition
-│       ├── edit_syncs_process.sh    # Configuration file editing
-│       ├── parse_conf_process.sh    # Parsed configuration display
-│       └── snapshots_manager.sh     # Snapshot rotation system
-├── test/
-│   ├── FileSyncTest.conf            # Test configuration
-│   ├── args_parsing_test.sh         # Argument tests
-│   ├── conf_parsing_test.sh         # Parsing tests
-│   └── roll_backup_test.sh          # Snapshot system tests
-└── doc/
-    ├── README.md        # Documentation
-    ├── ARCHITECTURE.md  # Technical documentation (for maintainers)
-    └── LICENSE          # License terms (GPLv3)
-```
+1. Set the global options in `~/.config/bsync/bsync.conf` (at least `DEFAULT_DEST`).
+2. Describe your backups with `bsync -e` (or `bsync -a` to be guided).
+3. Check what would happen: `bsync -C` then `bsync -n`.
+4. Back up: `bsync`.
 
 ## Configuration
 
-### FileSync.conf
-
-The `FileSync.conf` file represents the synchronization configuration, defining the sources to backup and their exclusion rules in INI format.
-
-#### File structure
+### FileSync.conf (what to back up)
 
 ```ini
-# Sections can be repeated to have multiple configs with the same label
 [label]
-dir = ~/path/to/source/       # Can be repeated for multiple folders
-exclude = pattern             # Can be repeated for multiple exclusions
-dest = /path/to/destination/  # Optional, uses DEFAULT_DEST if absent
+dir = ~/path/to/source/       # repeatable
+exclude = pattern             # repeatable
+dest = /path/to/destination/  # optional, DEFAULT_DEST is used if absent
 ```
 
-#### Parameters
+| Key | Description |
+|-----|-------------|
+| `[label]` | Name of the configuration. The same label can appear several times |
+| `dir` | Folder (or file) to back up. A leading `~` is expanded |
+| `exclude` | rsync exclusion pattern (`node_modules/`, `.git/`, `*.tmp`). Only the last path component is kept, so an absolute path is turned into a name pattern |
+| `dest` | Destination folder. It **must already exist** |
 
-| Key | Type | Description |
-|-----|------|-------------|
-| `[label]` | Section | Name identifying this configuration (can be duplicated) |
-| `dir` | String (repeatable) | Folder to backup (supports `~`) |
-| `exclude` | String (repeatable) | Exclusion pattern (relative to sources) |
-| `dest` | String | Backup destination (optional) |
+Values are read literally: no variable or command is expanded (only a leading `~`).
 
-#### Configuration example
+Example:
 
 ```ini
-# First "coding" configuration
 [coding]
 dir = ~/Documents/coding/
 dir = ~/Projects/work/
 exclude = node_modules/
 exclude = .git/
-exclude = DONTMOVE.txt
-dest = /mnt/naspi/backup/coding/
+dest = /mnt/nas/backups/
 
-# Personal photos
 [photos]
 dir = ~/Pictures/
-dir = ~/Photos/camera/
-exclude = temp/
 exclude = .cache/
-# dest not specified = uses DEFAULT_DEST
+# no dest: DEFAULT_DEST is used
 
-# Second "coding" configuration (automatically indexed)
+# Second "coding" configuration: here build/ is not excluded
 [coding]
 dir = ~/workspace/experimental/
-exclude = build/
-dest = /mnt/naspi/backup/workspace/
+dest = /mnt/nas/backups/
 ```
 
-So here, if we run the command `bsync -l coding`, it will perform two transfers (because there are two `coding` items):
-1. First `coding` label
-    - Two directories to send to the NAS
-        - `~/Documents/coding/`
-        - `~/Projects/work/`
-    - Three exclusions:
-        - `node_modules/`
-        - `.git/`
-        - `DONTMOVE.txt`
-        - These files will not be sent (via rsync's `--exclude` parameter)
-    - Destination: directory on the NAS
-2. Second `coding` label
-    - One directory to send to the NAS
-        - `~/workspace/experimental/`
-    - One exclusion:
-        - `build/`
-    - Destination: directory on the NAS
+`bsync -l coding` runs both `coding` configurations. Splitting a label like this lets you apply different exclusions to different folders.
 
-The usefulness of having two identical labels is secondary, as we could consolidate both labels into one. However, if for example we had merged the two labels, in the case of the first `coding` label, if we wanted to send the build folder, merging them would have prevented that. So separating them allows for more restrictive control.
-
-### bsync.conf
-This file is used for the tool's global configuration.
+### bsync.conf (global settings)
 
 ```bash
-# Default destination if 'dest' is not specified
-DEFAULT_DEST="/mnt/nas/backups/"
-
-# Editor to modify configs
-EDITOR="vim"
-
-# Default rsync options
-RSYNC_OPT="-avh --info=progress2"
-
-# Rsync output redirection (optional)
-RSYNC_OUT=""  # empty = console, &2>/dev/null = silent, etc.
+DEFAULT_DEST="/mnt/nas/backups/"  # used when a section has no dest
+NB_SNAPSHOTS=5                    # snapshots kept for full backups (0 or 1 = no snapshots)
+SNAPSHOT_HARDLINKS=1              # hard-link unchanged files between snapshots
+EDITOR="${EDITOR:-vim}"           # editor used by -e and -a
+RSYNC_OPT="-ah"                   # rsync options (-a is required for folders)
 ```
 
-## Installation
-
-### Quick install (recommended)
-
-```bash
-# Clone the repository
-git clone https://gitlab.com/gnoooo/backup-sync.git
-cd backup-sync
-
-# Install system-wide
-sudo ./install.sh
-```
-
-This will install bsync to `/usr/local/bin/` and create configuration files in `~/.config/bsync/`.
-
-### Manual configuration
-
-After installation, edit your configuration files:
-
-```bash
-# Edit global configuration
-vim ~/.config/bsync/bsync.conf
-
-# Edit backup definitions
-bsync -e
-# or
-vim ~/.config/bsync/FileSync.conf
-```
-
-### Development mode
-
-Run directly from the project directory without installation:
-
-```bash
-# Make the main script executable
-chmod +x bin/bsync
-
-# Run from project directory
-./bin/bsync --help
-```
-
-### Uninstallation
-
-```bash
-sudo ./uninstall.sh
-```
-
-### System dependencies
-
-**Required:**
-- bash >= 4.0
-- rsync
-- coreutils (tr, tail, grep, etc.)
-
-**Optional:**
-- vim/nano/other text editor (set via EDITOR variable)
+`RSYNC_OPT` can take any rsync option, for example `--delete` to remove from the backup the files deleted from the source (be careful: test it with `-n` first).
 
 ## Usage
 
-### Main commands
-
 ```bash
-# Full backup (all labels with timestamped snapshot)
-bsync
-# or in development mode:
-./bin/bsync
-
-# List all available labels
-bsync -L
-bsync --list-labels
-
-# Backup a specific label (to latest/ directory)
-bsync -l coding
-bsync --label photos
-
-# Dry-run mode (simulation without execution)
-bsync -l coding --dry-run
-bsync -l coding -n
-bsync -n     # Full backup dry-run
-
-# Verbose mode for more details
-./bin/bsync -l coding --verbose
-./bin/bsync -l coding -v
-./bin/bsync -v     # Full backup verbose
-
-# Combination dry-run + verbose
-./bin/bsync -l coding -nv
-./bin/bsync -nv    # Full backup dry-run + verbose
-
-# Add a new sync configuration
-./bin/bsync --add-sync
-./bin/bsync -a
-
-# Edit existing configurations
-./bin/bsync --edit-syncs
-./bin/bsync -e
-
-# Display help
-./bin/bsync --help
-./bin/bsync -h
+bsync                 # full backup: every label, into a new snapshot
+bsync -l coding       # only one label, into latest/
+bsync -n              # dry-run: show what would be done
+bsync -l coding -nv   # options can be grouped
+bsync -L              # list labels
+bsync -C              # show the parsed configuration
+bsync -a              # add a configuration interactively
+bsync -e              # edit FileSync.conf
+bsync -h              # help
 ```
-
-### Available options
 
 | Option | Short | Description |
 |--------|-------|-------------|
-| `--label <label>` | `-l` | Synchronize a specific label |
-| `--list-labels` | `-L` | List all available labels |
-| `--parse-conf` | `-C` | Show the sync config file |
-| `--add-sync` | `-a` | Add a new configuration |
-| `--edit-syncs` | `-e` | Edit configurations |
-| `--dry-run` | `-n` | Simulate without executing (adds `-n` to rsync) |
-| `--verbose` | `-v` | Detailed output |
-| `--help` | `-h` | Display help |
+| `--label <label>` | `-l` | Sync only this label |
+| `--list-labels` | `-L` | List the labels |
+| `--parse-conf` | `-C` | Show the parsed configuration (effective destinations included) |
+| `--add-sync` | `-a` | Add a configuration interactively |
+| `--edit-syncs` | `-e` | Open FileSync.conf in `$EDITOR` |
+| `--dry-run` | `-n` | Simulate (rsync `-n`), nothing is copied or deleted |
+| `--verbose` | `-v` | Detailed output (rsync file list included) |
+| `--help` | `-h` | Help |
 
-## Requirements
+**Exit status:** `0` if every sync succeeded, `1` otherwise. The last line says which labels failed.
 
-- `rsync` installed on the system
-- Bash 4.0+ (for associative arrays)
-- Network access to NAS (if network backup)
+Environment variables: `NO_COLOR` disables colors (they are also disabled when the output is not a terminal), `BSYNC_CONF_DIR` uses another configuration folder, `SYNC_FILE` another FileSync.conf.
 
-```bash
-# Installing rsync
-sudo apt install rsync    # Debian/Ubuntu
-sudo pacman -S rsync      # Arch Linux
-brew install rsync        # macOS
-```
+## Backup layout
 
-## Backup roll system
+Each source keeps its absolute path under the destination: `~/Pictures/Wallpapers` is saved as `<dest>/.../home/<user>/Pictures/Wallpapers`. Two sources can never overwrite each other.
 
-The backup roll system creates **timestamped snapshots** for full backups while using a dedicated directory for individual syncs.
+With `NB_SNAPSHOTS` > 1:
 
-### How it works
-
-#### Individual label sync (current behavior)
-When you sync a specific label (e.g., `bsync -l coding`):
-- Files are saved to `dest/latest/`
-- Each sync **overwrites** the previous one (standard rsync behavior)
-- No rotation, always uses the same `latest/` directory
-
-#### Full backup
-When you run a full backup (all labels at once):
-- A new timestamped directory is created: `snapshots/2026-01-22_14-30-45/`
-- ALL labels from that session are saved in this timestamped snapshot
-- Old snapshots are automatically removed, keeping only the N most recent (N = NB_ROLLS)
-
-**Directory structure example:**
 ```
 /mnt/nas/backups/
-├── latest/               # Individual syncs (bsync -l label)
-│   ├── coding/
-│   └── pictures/
-└── snapshots/
-    ├── 2026-01-22_14-30-45/  # Full backup snapshot
-    │   └── ... # all labels data
-    │
-    ├── 2026-01-21_09-15-32/  # Previous full backupsnapshot
-    │   └── ... # all labels data
-    │
-    └── 2026-01-20_18-42-10/  # Oldest full backup
-        └── ... # all labels data
+├── latest/                       # bsync -l <label>: always the same folder, updated
+│   └── home/<user>/...
+└── snapshots/                    # bsync: one folder per full backup
+    ├── 2026-01-22_14-30-45/
+    │   └── home/<user>/...
+    ├── 2026-01-21_09-15-32/      # unchanged files are hard links to the same data
+    └── 2026-01-20_18-42-10/
 ```
 
-### Configuration
+- A full backup creates a new snapshot, then removes the oldest ones to keep `NB_SNAPSHOTS` of them.
+- Each snapshot is complete and can be browsed or restored on its own; thanks to hard links, the space used is about one copy plus the changes.
+- If the destination does not support hard links (some SMB/CIFS shares), bsync warns and snapshots become full copies. NFS, ext4, btrfs, ZFS... support them.
+- `latest/` is never removed by the rotation.
 
-#### Global configuration (bsync.conf)
+With `NB_SNAPSHOTS` = 0 or 1, everything is synced directly into the destination folder.
+
+## Safety
+
+- **The destination must exist.** bsync never creates it: if the NAS is not mounted, the folder is missing and the sync is refused, instead of silently filling your local disk. Point `dest` to a folder *inside* the mount (`/mnt/nas/backups/`), not to the mount point itself (`/mnt/nas` exists even when nothing is mounted). Create a new destination once by hand: `mkdir -p /mnt/nas/backups`.
+- **Test with `-n` first**, especially after changing exclusions or adding `--delete`.
+- rsync errors (missing source, permission denied, full disk...) are displayed and make bsync exit with code 1. Files that disappear during the transfer (rsync code 24) only produce a warning.
+
+## Automation
+
+bsync returns a meaningful exit code and disables colors when not run in a terminal, so it fits a scheduler. Example with a systemd user timer:
+
+```ini
+# ~/.config/systemd/user/bsync.service
+[Unit]
+Description=bsync full backup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/bsync
+```
+
+```ini
+# ~/.config/systemd/user/bsync.timer
+[Unit]
+Description=Daily bsync backup
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
 
 ```bash
-NB_SNAPSHOTS=5    # Keep 5 timestamped snapshots for full backups
+systemctl --user daemon-reload
+systemctl --user enable --now bsync.timer
+journalctl --user -u bsync.service    # logs
 ```
 
-**Note:** The snapshot rotation is configured globally only. All labels share the same `NB_SNAPSHOTS` setting to avoid technical disparities between backup directories.
-
-### Behavior summary
-
-| Command | Destination | Behavior |
-|---------|-------------|----------|
-| `bsync -l coding` | `dest/latest/` | Overwrites previous individual sync |
-| `bsync all` (future) | `dest/YYYY-MM-DD_HH-MM-SS/` | Creates new timestamped snapshot |
-| `NB_SNAPSHOTS=0` or `=1` | `dest/YYYY-MM-DD_HH-MM-SS/` | Only one subdirectory |
-
-### Snapshot cleanup
-
-When creating a new full backup, the system automatically removes old snapshots to keep only the N most recent:
-- If you have `NB_SNAPSHOTS=5` and create a 6th snapshot
-- The oldest snapshot is automatically deleted
-- The `latest/` directory is never deleted (used for individual syncs), get overwrited if you have newer data on your device
-
-### Viewing backup status
-
-When running a backup with rotation enabled:
-
-```
-Backup Snapshot System:
-  Base destination: /mnt/nas/backups/
-  Keeping: 5 snapshots
-  Mode: Individual sync (latest/)
-
-Existing snapshots:
-  >>> 2026-01-22_14-30-45  (10.2G)
-  >>> 2026-01-21_09-15-32  (10.1G)
-  >>> 2026-01-20_18-42-10  (9.8G)
-
-Individual sync directory:
-  >>> latest/  (5.3G)
-```
-
-### Disabling the roll system
-
-Set `NB_SNAPSHOTS=0` or `NB_SNAPSHOTS=1` in [bsync.conf](bsync.conf) to disable rotation for direct synchronization (traditional rsync behavior without subdirectories).
-
-
-## How it works with rsync
-
-### `rsync` options used
-
-bsync uses the following options by default (configurable in `bsync.conf`):
-- `-a`: archive mode (preserves permissions, timestamps, owner, etc.)
-- `-v`: verbose mode (displays transferred files)
-- `-h`: human-readable format for file sizes
-- `--info=progress2`: global progress bar
-- `-n`: dry-run (automatically added with `--dry-run`, not configurable in `bsync.conf`)
-
-It's also possible to specify the type of output management generated by `rsync` in `bsync.conf`:
-- blank (`""`): displays output in bsync console
-- `&2>/dev/null`: suppresses display (silent mode)
-- `>rsync_out.log`: redirects to a file
-- `| tee rsync_out.log`: displays in output and adds to a file
-- And many others, remember that `RSYNC_OUT` is a string added at the end of the command during execution, so the only limit is Bash.
-
-### Exclusion management
-
-**Important:** Exclusion patterns are **relative to sources**, not absolute paths. However, a correction is applied during exclusion handling, keeping only the end of the given path, in case you mistakenly put an absolute path.
-
-**Correct:**
-```ini
-exclude = node_modules/
-exclude = .git/
-exclude = *.tmp
-```
-
-**Incorrect:**
-```ini
-exclude = /home/user/project/node_modules/  # Not suitable, but will be corrected during processing
-```
-
-## Duplicate label support
-
-bsync supports multiple configurations with the same label. They will be automatically indexed:
-
-```ini
-[coding]  # Becomes coding:0 internally
-dir = ~/Documents/coding/
-dest = /mnt/backup/coding1/
-
-[coding]  # Becomes coding:1 internally
-dir = ~/workspace/
-dest = /mnt/backup/coding2/
-```
-
-When running `./bin/bsync -l coding`, **both configurations will be synchronized**.
-
-## NAS configuration
-
-### Prerequisites
-
-1. **Network accessibility:** The NAS must be mounted or accessible
-2. **Write permissions:** The user must have write permissions
-3. **SSH authentication:** For remote backups, configure SSH keys
-
-### NAS mount example
+## Mounting the NAS
 
 ```bash
 # Manual mount
 sudo mount -t cifs //192.168.1.100/backup /mnt/nas -o username=user
 
-# Automatic mount (add to /etc/fstab)
-//192.168.1.100/backup /mnt/naspi cifs credentials=/etc/.nascreds,uid=1000 0 0
+# Permanent mount (/etc/fstab)
+//192.168.1.100/backup /mnt/nas cifs credentials=/etc/.nascreds,uid=1000 0 0
 ```
-
-## Warnings
-
-**Important**:
-
-- After initial `FileSync.conf` configuration, **always test with `--dry-run`** before the first backup
-- Verify exclusion patterns (they're relative, not absolute)
-- Labels can be intentionally duplicated
-- The `--delete` option in `RSYNC_OPT` will delete destination files absent from the source
-- Ensure you have enough disk space on the destination
-- The destination (`dest` or `DEFAULT_DEST`) must already exist: bsync never creates it and refuses to sync if it is missing, so an unmounted NAS cannot silently fill your local disk. Point `dest` to a folder *inside* the mount (e.g. `/mnt/nas/backups/`), not to the mount point itself
-- Each source keeps its absolute path under the destination: `~/Pictures/Wallpapers` is saved in `dest/latest/home/<user>/Pictures/Wallpapers`
-- `bsync` exits with a non-zero code if any sync failed (handy for cron / systemd timers)
 
 ## Troubleshooting
 
-### Problem: "Label not found"
+**`Destination '...' does not exist (is the NAS mounted?)`**: mount the NAS, or create the destination folder if it is a new one.
 
-**Cause:** The label doesn't exist in FileSync.conf
+**`Label 'x' not found`**: list the labels with `bsync -L`.
 
-**Solution:** List available labels with `./bin/bsync -L`
+**`rsync failed (exit code 23)`**: some files could not be read or written; the rsync messages shown below tell which ones (often a missing source folder or a permission problem).
 
-### Problem: "Progress bar doesn't work"
-This functionnality is badly implemented, it's hardcoded and adapted for `rsync` only output. Nevertheless, if it doesn't work, showking this output :
+**The progress bar stays near 0% or jumps to 100%**: with small amounts of data, rsync finishes before reporting progress. Check the final message and the exit code.
+
+## Development
+
+```bash
+test/run_tests.sh     # automated tests, exit code 0 if everything passed
 ```
-$ ./bin/bsync -l coding
-[                                        ]   1% / 115.47K / 81.15MB/s / 0:00:00
-```
 
-**Cause:** The data that is synced is too light (rsync finishes before reporting more progress).
+The tests run real syncs in temporary folders and never touch your configuration. The CI (GitHub Actions and GitLab CI) runs ShellCheck and the tests. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the internals.
 
-**Solution:** Nothing to fix: check the final message (`completed` or `error(s)`) and the exit code.
+## Roadmap
 
-
-## Incoming
-- No-color mod for terminal that don't support colors
-- `-p / --pull` option to sync the data from NAS to computer
-- Auto-push with anacron or systemctl
-    - additionnal scripts, outside of the project
-    - maybe create an option to set the auto-pull?
-- Bugfixes
-    1. `(verbose) Create...` folder created?
-    2. snapshots count doesn't work well?
+- `--pull` option to restore data from the NAS
+- Remote destinations over SSH (`user@host:/path`)
+- Log file
 
 ## License
 
-Licensed under the GPL-3.0-or-later License. See the [LICENSE](LICENSE) file for more details.
+See the [LICENSE](LICENSE) file.
 
 ## Contributing
 
-Contributions are welcome! To contribute:
-
 1. Fork the project
-2. Create a branch for your feature
-3. Test your changes with the test scripts
-4. Submit a pull request
+2. Create a branch for your change
+3. Add tests and run `test/run_tests.sh`
+4. Open a pull/merge request
 
 ## Author
 
