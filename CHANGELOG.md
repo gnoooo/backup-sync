@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/) and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-15
 
 ### Added
 - `bsync -r <label>` restores a label from the newest snapshot, `--from <snapshot|latest>`, into the original locations or `--to <dir>`, optionally only `--path <path>`. Shows a summary and asks for confirmation (`--yes` to skip); replaced files are kept as `<name>.bsync-<date>`; nothing is ever deleted
